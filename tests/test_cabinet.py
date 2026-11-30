@@ -20,6 +20,7 @@ SUBSCRIPTION = {
     "expireAt": "2026-12-31T20:59:59.000Z",
     "trafficLimitBytes": 10 * 1024**3,
     "userTraffic": {"usedTrafficBytes": 3 * 1024**3},
+    "subscriptionUrl": "https://sub.example.com/abcdef",
 }
 
 DEVICE = {
@@ -154,3 +155,11 @@ def test_cabinet_without_traffic_shows_hint() -> None:
 
     assert "Трафик по дням копится" in page.text
     assert "traffic__row" not in page.text
+
+
+def test_cabinet_shows_subscription_link() -> None:
+    with cabinet_client(FakePanel()) as client:
+        page = client.get("/cabinet")
+
+    assert "Ссылка подписки" in page.text
+    assert "https://sub.example.com/abcdef" in page.text

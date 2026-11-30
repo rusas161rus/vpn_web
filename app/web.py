@@ -9,13 +9,13 @@ from __future__ import annotations
 
 import logging
 from datetime import UTC, datetime
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Form, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from app import discounts, loyalty, traffic
-from app.auth import COOKIE_SESSION, current_user, display_name
+from app import audit, credentials, discounts, loyalty, traffic
+from app.auth import COOKIE_SESSION, client_ip, current_user, display_name
 from app.formatting import (
     country_flag,
     from_iso,
@@ -23,13 +23,17 @@ from app.formatting import (
     to_local,
     tolocal_date,
 )
+from app.ratelimit import SlidingWindow
 from app.remnawave import RemnawaveError
-from app.security import token_hash
+from app.security import csrf_ok, new_token, token_hash
 from app.templating import render
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(include_in_schema=False)
+
+# Попытки входа по паролю: в памяти, как и у входа через Telegram.
+password_limiter = SlidingWindow()
 
 # Статусы Remnawave → человеческий текст и класс бейджа.
 STATUSES = {
@@ -37,6 +41,26 @@ STATUSES = {
     "EXPIRED": ("истекла", "expired"),
     "DISABLED": ("отключена", "expired"),
     "LIMITED": ("лимит исчерпан", "expired"),
+}
+
+LOGIN_ERRORS = {
+    "bad": "Неверный логин или пароль.",
+    "limit": "Слишком много попыток входа. Подождите минуту.",
+    "csrf": "Форма устарела. Обновите страницу и повторите.",
+    "format": "Введите логин и пароль.",
+}
+
+CREDENTIAL_OK = {
+    "credentials": "Логин и пароль сохранены.",
+    "credentials_deleted": "Вход по паролю удалён — остался только Telegram.",
+}
+
+CREDENTIAL_ERRORS = {
+    "login": "Логин: 3–32 символа, латиница, цифры, точка, дефис или подчёркивание.",
+    "password": f"Пароль — не короче {credentials.MIN_PASSWORD} символов.",
+    "mismatch": "Пароли не совпадают.",
+    "taken": "Этот логин уже занят.",
+    "csrf": "Форма устарела. Обновите страницу и повторите.",
 }
 
 
@@ -48,8 +72,10 @@ async def index() -> RedirectResponse:
 
 
 @router.get("/login", response_model=None)
-async def login_page(request: Request) -> HTMLResponse | RedirectResponse:
-    """Окно авторизации с логотипом."""
+async def login_page(
+    request: Request, err: str = ""
+) -> HTMLResponse | RedirectResponse:
+    """Окно авторизации с логотипом: Telegram или логин с паролем."""
 
     if await current_user(request) is not None:
         return RedirectResponse("/cabinet", status_code=303)
@@ -58,14 +84,71 @@ async def login_page(request: Request) -> HTMLResponse | RedirectResponse:
     return render(
         request,
         "login.html",
-        # Кнопка активна только когда в .env есть BOT_USERNAME.
-        {"login_ready": bool(settings.bot_username)},
+        {
+            # Кнопка Telegram активна только когда в .env есть BOT_USERNAME.
+            "login_ready": bool(settings.bot_username),
+            "error": LOGIN_ERRORS.get(err),
+        },
     )
 
 
+@router.post("/login", response_model=None)
+async def password_login(
+    request: Request,
+    csrf: Annotated[str, Form()] = "",
+    login: Annotated[str, Form()] = "",
+    password: Annotated[str, Form()] = "",
+) -> Response:
+    """Вход по логину и паролю — на случай, если Telegram недоступен."""
+
+    settings = request.app.state.settings
+    if not csrf_ok(request, csrf):
+        return RedirectResponse("/login?err=csrf", status_code=303)
+    if not login.strip() or not password:
+        return RedirectResponse("/login?err=format", status_code=303)
+
+    limit_key = f"pw:{client_ip(request)}:{credentials.normalize_login(login)}"
+    if not password_limiter.allow(
+        limit_key,
+        settings.login_rate_limit_per_minute,
+        60,
+    ):
+        return RedirectResponse("/login?err=limit", status_code=303)
+
+    db = request.app.state.db
+    telegram_id = await credentials.authenticate(db, login, password)
+    if telegram_id is None:
+        logger.warning("Вход по паролю: отказ (ip=%s)", client_ip(request))
+        return RedirectResponse("/login?err=bad", status_code=303)
+
+    session_token = new_token(32)
+    await db.create_cabinet_session(
+        token_hash(session_token),
+        telegram_id,
+        settings.session_ttl_hours * 3600,
+    )
+    logger.info("Вход по паролю: telegram_id=%s", telegram_id)
+
+    response = RedirectResponse("/cabinet", status_code=303)
+    response.set_cookie(
+        COOKIE_SESSION,
+        session_token,
+        max_age=settings.session_ttl_hours * 3600,
+        httponly=True,
+        secure=settings.cookie_secure,
+        samesite="lax",
+        path="/",
+    )
+    return response
+
+
 @router.get("/cabinet", response_model=None)
-async def cabinet_page(request: Request) -> HTMLResponse | RedirectResponse:
-    """Личный кабинет: подписка, устройства, сервера, скидки."""
+async def cabinet_page(
+    request: Request,
+    ok: str = "",
+    err: str = "",
+) -> HTMLResponse | RedirectResponse:
+    """Личный кабинет: подписка, устройства, сервера, скидки, вход без Telegram."""
 
     settings = request.app.state.settings
     user = await current_user(request)
@@ -118,6 +201,7 @@ async def cabinet_page(request: Request) -> HTMLResponse | RedirectResponse:
     active = await discounts.active(db, telegram_id)
     manual_rows = await discounts.history(db, telegram_id)
     usage_rows = await loyalty.usages(db, telegram_id=telegram_id, limit=20)
+    login_info = await credentials.get_for_user(db, telegram_id)
 
     history: list[tuple[datetime, dict[str, Any]]] = [
         (row["created_at"], _discount_row(row, timezone)) for row in manual_rows
@@ -148,8 +232,82 @@ async def cabinet_page(request: Request) -> HTMLResponse | RedirectResponse:
             "traffic_empty": traffic_total == 0,
             "discount": _discount_card(active, timezone),
             "discount_history": [item[1] for item in history],
+            "credentials": login_info,
+            "flash": CREDENTIAL_OK.get(ok),
+            "credential_error": CREDENTIAL_ERRORS.get(err),
         },
     )
+
+
+@router.post("/cabinet/credentials")
+async def save_credentials(
+    request: Request,
+    csrf: Annotated[str, Form()] = "",
+    login: Annotated[str, Form()] = "",
+    password: Annotated[str, Form()] = "",
+    password_repeat: Annotated[str, Form()] = "",
+) -> Response:
+    """Задать логин и пароль для входа без Telegram."""
+
+    user = await current_user(request)
+    if user is None:
+        return RedirectResponse("/login", status_code=303)
+
+    if not csrf_ok(request, csrf):
+        return RedirectResponse("/cabinet?err=csrf", status_code=303)
+
+    telegram_id = int(user["telegram_id"])
+    db = request.app.state.db
+    login_value = credentials.normalize_login(login)
+
+    if credentials.login_error(login_value):
+        return RedirectResponse("/cabinet?err=login", status_code=303)
+    if credentials.password_error(password):
+        return RedirectResponse("/cabinet?err=password", status_code=303)
+    if password != password_repeat:
+        return RedirectResponse("/cabinet?err=mismatch", status_code=303)
+
+    existing = await credentials.get_by_login(db, login_value)
+    if existing is not None and int(existing["telegram_id"]) != telegram_id:
+        return RedirectResponse("/cabinet?err=taken", status_code=303)
+
+    await credentials.set_credentials(
+        db,
+        telegram_id=telegram_id,
+        login=login_value,
+        password=password,
+    )
+    await audit.write(
+        db,
+        admin_telegram_id=telegram_id,
+        action="credentials.set",
+        payload={"login": login_value},
+    )
+    return RedirectResponse("/cabinet?ok=credentials", status_code=303)
+
+
+@router.post("/cabinet/credentials/delete")
+async def delete_credentials(
+    request: Request,
+    csrf: Annotated[str, Form()] = "",
+) -> Response:
+    """Отключить вход по паролю (останется только Telegram)."""
+
+    user = await current_user(request)
+    if user is None:
+        return RedirectResponse("/login", status_code=303)
+
+    if not csrf_ok(request, csrf):
+        return RedirectResponse("/cabinet?err=csrf", status_code=303)
+
+    telegram_id = int(user["telegram_id"])
+    if await credentials.delete(request.app.state.db, telegram_id):
+        await audit.write(
+            request.app.state.db,
+            admin_telegram_id=telegram_id,
+            action="credentials.delete",
+        )
+    return RedirectResponse("/cabinet?ok=credentials_deleted", status_code=303)
 
 
 @router.post("/logout")
@@ -193,6 +351,8 @@ def _subscription(
         "expires": to_local(from_iso(raw.get("expireAt")), timezone),
         "used": human_bytes(used),
         "limit": human_bytes(limit) if limit else "без лимита",
+        # Ссылка подписки — секрет: показываем только владельцу, не логируем.
+        "url": str(raw.get("subscriptionUrl") or ""),
         # <progress max=100 value=...> — без inline-стилей, CSP не мешает.
         "percent": min(round(used / limit * 100), 100) if limit else 0,
         "has_limit": bool(limit),

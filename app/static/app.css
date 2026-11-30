@@ -770,3 +770,69 @@ code {
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
+
+/* --- Вход по паролю и ссылка подписки --- */
+
+.divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 22px 0 18px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.divider::before,
+.divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+.login__form {
+  margin-top: 0;
+}
+
+.login__form .field {
+  width: 100%;
+  text-align: left;
+}
+
+.login__form .input {
+  width: 100%;
+}
+
+.login__form .btn {
+  width: 100%;
+  margin-top: 4px;
+}
+
+.link-box {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.link-box summary {
+  color: var(--accent);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.link-box[open] summary {
+  margin-bottom: 6px;
+}
+
+.link-value {
+  display: block;
+  margin-top: 8px;
+  padding: 10px 12px;
+  overflow-x: auto;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.3);
+  font-size: 12px;
+  white-space: nowrap;
+}

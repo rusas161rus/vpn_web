@@ -16,6 +16,7 @@ Nginx Proxy Manager (TLS и домен на нём, в compose его нет).
 | [app/config.py](app/config.py) | Все настройки из `.env` в одном объекте |
 | [app/db.py](app/db.py) | Пул asyncpg, миграции под advisory lock, сессии |
 | [app/auth.py](app/auth.py) | Вход: `start`, `status`, `confirm`, cookie-сессия |
+| [app/credentials.py](app/credentials.py) | Логин и пароль (scrypt) как второй способ входа |
 | [app/api.py](app/api.py) | Формат ошибок API и проверка Bearer-токена бота |
 | [app/security.py](app/security.py) | Токены, sha256, имя cookie CSRF |
 | [app/ratelimit.py](app/ratelimit.py) | Ограничитель попыток входа |
@@ -39,6 +40,8 @@ Nginx Proxy Manager (TLS и домен на нём, в compose его нет).
 | [app/migrations/0002_discounts.sql](app/migrations/0002_discounts.sql) | discounts |
 | [app/migrations/0003_loyalty_cash.sql](app/migrations/0003_loyalty_cash.sql) | referrals, loyalty_settings, cash_transactions, hostings |
 | [app/migrations/0004_traffic.sql](app/migrations/0004_traffic.sql) | traffic_state, traffic_daily |
+| [app/migrations/0005_loyalty_usage.sql](app/migrations/0005_loyalty_usage.sql) | loyalty_usages, redeemed_at |
+| [app/migrations/0006_credentials.sql](app/migrations/0006_credentials.sql) | web_credentials (логин и пароль) |
 | [app/templates/login.html](app/templates/login.html) | Окно авторизации с логотипом |
 | [app/templates/cabinet.html](app/templates/cabinet.html) | Кабинет: скидка, история, сессия |
 | [app/templates/admin_dashboard.html](app/templates/admin_dashboard.html) | Сводка, флаги бота, пульс, журнал |
@@ -64,7 +67,18 @@ Nginx Proxy Manager (TLS и домен на нём, в compose его нет).
 Флаги бот опрашивает раз в минуту (при ошибке работает со старыми
 значениями), пульс отправляет раз в 5 минут.
 
-## Админка
+## Вход по логину и паролю
+
+Логин и пароль задаются в кабинете (раздел «Вход без Telegram») после
+входа через бота — это второй способ на случай, если Telegram недоступен.
+
+- логин: 3–32 символа, латиница, цифры, `.`, `-`, `_`; хранится в нижнем регистре;
+- пароль: scrypt с индивидуальной солью (~16 МБ памяти), открытый текст не сохраняется;
+- попытки входа ограничены: 10 в минуту на IP и логин;
+- учётная запись привязана к `telegram_id`: подписка, скидки и история — те же;
+- удалить вход по паролю можно там же в кабинете.
+
+## Кабинет и админка
 
 `/admin` доступна только Telegram ID из `ADMIN_TELEGRAM_IDS`; отдельного
 пароля нет — вход тот же, через бота. Разделы: сводка и флаги бота,
@@ -126,8 +140,9 @@ forward на IP сервера (или `host.docker.internal`), порт `8000`.
 ## План по шагам
 
 1. **Каркас** — приложение, БД, миграции, `/healthz`, форма входа, Docker, CI. *Готово.*
-2. **Вход через Telegram** — deep link, `confirm` от бота, cookie-сессия. *Готово.*
+2. **Вход через Telegram** — deep link, `confirm` от бота, cookie-сессия.
+   Плюс вход по логину и паролю (scrypt) — если Telegram недоступен. *Готово.*
 3. **Web API для бота** — скидки, флаги, пульс, админка. *Готово* (веб и бот).
-4. **Кабинет** — подписка, устройства, сервера из Remnawave, трафик по дням. *Готово.*
+4. **Кабинет** — подписка со ссылкой, устройства, сервера, трафик по дням. *Готово.*
 5. **Админка** — касса, хостинги, админы, онлайн-пользователи, мониторинг.
 

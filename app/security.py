@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import secrets
+from typing import Any
 
 # Cookie с CSRF-токеном: значение дублируется в скрытом поле формы,
 # они должны совпасть — чужая страница не сможет отправить форму за нас.
@@ -30,3 +31,10 @@ def same_token(left: str, right: str) -> bool:
     """Сравнение без утечки по времени."""
 
     return secrets.compare_digest(left.encode("utf-8"), right.encode("utf-8"))
+
+
+def csrf_ok(request: Any, submitted: str) -> bool:
+    """Сверить скрытое поле формы с cookie (двойная отправка)."""
+
+    cookie = request.cookies.get(CSRF_COOKIE) or ""
+    return bool(cookie) and bool(submitted) and same_token(cookie, submitted)

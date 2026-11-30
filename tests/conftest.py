@@ -20,6 +20,7 @@ from app.auth import start_limiter
 from app.botconfig import DEFAULT_FLAGS
 from app.config import Settings
 from app.main import create_app
+from app.web import password_limiter
 
 ADMIN_TELEGRAM_ID = 123456789
 
@@ -63,6 +64,9 @@ class FakeDatabase:
         # Трафик по дням: состояние счётчика и дневные приросты
         self.traffic_state: dict[int, int] = {}
         self.traffic_daily: list[dict[str, Any]] = []
+
+        # Вход по логину и паролю
+        self.credentials: dict[int, dict[str, Any]] = {}
 
     async def start(self) -> None:
         self.started = True
@@ -178,6 +182,16 @@ class FakeDatabase:
 
         if "AS users," in sql:
             return self._stats()
+        if "FROM web_credentials" in sql and "WHERE login" in sql:
+            return next(
+                (row for row in self.credentials.values() if row["login"] == args[0]),
+                None,
+            )
+        if "FROM web_credentials" in sql:
+            row = self.credentials.get(int(args[0]))
+            if row is None:
+                return None
+            return {"login": row["login"], "updated_at": row["updated_at"]}
         if "FROM bot_config" in sql:
             return self.bot_config
         if "FROM loyalty_settings" in sql:
@@ -231,6 +245,9 @@ class FakeDatabase:
     async def fetchval(self, query: str, *args: Any) -> Any:
         sql = _flat(query)
 
+        if "DELETE FROM web_credentials" in sql:
+            removed = self.credentials.pop(int(args[0]), None)
+            return True if removed is not None else None
         if "count(*) FROM referrals" in sql:
             return self._referral_count(int(args[0]))
         if "DELETE FROM referrals" in sql:
@@ -298,6 +315,17 @@ class FakeDatabase:
                 ):
                     row["redeemed_at"] = datetime.now(UTC)
             return "UPDATE 1"
+
+        if "INSERT INTO web_credentials" in sql:
+            telegram_id = int(args[0])
+            self.credentials[telegram_id] = {
+                "telegram_id": telegram_id,
+                "login": args[1],
+                "password_hash": args[2],
+                "password_salt": args[3],
+                "updated_at": datetime.now(UTC),
+            }
+            return "INSERT 0 1"
 
         if "UPDATE loyalty_settings" in sql:
             self.loyalty = {
@@ -541,9 +569,10 @@ def make_settings(**overrides: object) -> Settings:
 
 @pytest.fixture(autouse=True)
 def reset_rate_limiter() -> None:
-    """Счётчик попыток входа — общий на процесс, между тестами его сбрасываем."""
+    """Счётчики попыток входа общие на процесс — между тестами их сбрасываем."""
 
     start_limiter.reset()
+    password_limiter.reset()
 
 
 @pytest.fixture

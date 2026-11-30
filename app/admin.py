@@ -17,7 +17,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from app import audit, botconfig, discounts, loyalty
 from app.auth import current_user, display_name
 from app.formatting import money, parse_local, to_local
-from app.security import CSRF_COOKIE, same_token
+from app.security import csrf_ok
 from app.templating import render
 
 logger = logging.getLogger(__name__)
@@ -64,8 +64,7 @@ async def require_admin(
 def _csrf_ok(request: Request, submitted: str) -> bool:
     """Сверить скрытое поле формы с cookie (двойная отправка)."""
 
-    cookie = request.cookies.get(CSRF_COOKIE) or ""
-    return bool(cookie) and bool(submitted) and same_token(cookie, submitted)
+    return csrf_ok(request, submitted)
 
 
 def _to_int(value: str) -> int | None:
