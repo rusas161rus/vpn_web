@@ -343,6 +343,8 @@ class FakeDatabase:
                     and not row["redeemed_at"]
                 ):
                     row["redeemed_at"] = datetime.now(UTC)
+                    if len(args) > 2:
+                        row["usage_id"] = args[2]
             return "UPDATE 1"
 
         if "INSERT INTO web_credentials" in sql:
@@ -405,6 +407,7 @@ class FakeDatabase:
             "created_at": datetime.now(UTC),
             "created_by": created_by,
             "redeemed_at": None,
+            "usage_id": None,
         }
         self.next_referral_id += 1
         self.referrals.append(row)

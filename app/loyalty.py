@@ -166,17 +166,23 @@ async def use(
         current["referrals"],
         admin_telegram_id,
     )
+    if row is None:
+        raise RuntimeError("Применение скидки не записано")
+
     await db.execute(
         """
         UPDATE referrals
-           SET redeemed_at = now(), redeemed_by = $2
+           SET redeemed_at = now(),
+               redeemed_by = $2,
+               usage_id = $3
          WHERE referrer_telegram_id = $1
            AND redeemed_at IS NULL
         """,
         telegram_id,
         admin_telegram_id,
+        int(row["id"]),
     )
-    return dict(row) if row is not None else None
+    return dict(row)
 
 
 async def usages(
@@ -251,7 +257,7 @@ async def recent(
     rows = await db.fetch(
         """
         SELECT id, referrer_telegram_id, invited_telegram_id,
-               invited_name, created_at, redeemed_at
+               invited_name, created_at, redeemed_at, usage_id
           FROM referrals
          WHERE redeemed_at IS NULL OR $2::boolean
          ORDER BY id DESC

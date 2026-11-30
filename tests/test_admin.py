@@ -652,8 +652,9 @@ def test_used_discount_keeps_invited_data(fake_db: FakeDatabase) -> None:
         )
         page = client.get("/admin/discounts")
 
-    # Приглашение остаётся в истории с данными приглашённого.
+    # Приглашение остаётся в истории с данными приглашённого,
+    # но отдельной строкой «приглашение» уже не дублируется.
     assert "friend_sub · id 57" in page.text
     assert "использована" in page.text
-    # И погашенное приглашение больше не удаляют — оно уже история.
+    assert "приглашение" not in page.text
     assert "/admin/discounts/referrals/1/delete" not in page.text

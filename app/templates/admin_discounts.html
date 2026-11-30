@@ -172,7 +172,7 @@
         <tr>
           <td>{{ row.created_at }}</td>
           <td>
-            <span class="badge badge--{{ 'used' if row.kind_key == 'referral' else 'active' }}">
+            <span class="badge badge--{{ 'active' if row.status_key == 'active' else 'expired' }}">
               {{ row.kind }}
             </span>
             <div class="muted small">{{ row.status }}</div>
@@ -185,7 +185,19 @@
           </td>
           <td>{{ row.detail }}</td>
           <td>
-            {% if row.invited_telegram_id %}
+            {% if row.invited_people %}
+            {% for person in row.invited_people %}
+            <div>
+              <code>{{ person.telegram_id }}</code>
+              {% if person.subscription_name %}
+              <div class="muted small">{{ person.subscription_name }} · id {{ person.subscription_id }}</div>
+              {% endif %}
+            </div>
+            {% endfor %}
+            {% if row.more_invited %}
+            <div class="muted small">и ещё {{ row.more_invited }}</div>
+            {% endif %}
+            {% elif row.invited_telegram_id %}
             <code>{{ row.invited_telegram_id }}</code>
             {% if row.invited_subscription_name %}
             <div class="muted small">{{ row.invited_subscription_name }} · id {{ row.invited_subscription_id }}</div>

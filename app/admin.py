@@ -685,7 +685,14 @@ async def _render_discounts(
         row["subscription_name"] = (info or {}).get("username") or row["username"]
         row["subscription_id"] = (info or {}).get("id") or "—"
 
-    history = _history(manual, referrals, usages, config, timezone)
+    history = _history(
+        manual,
+        referrals,
+        usages,
+        config,
+        timezone,
+        _usage_invites(usages, referrals),
+    )
 
     # Имя подписки и её id из панели — и у пригласившего, и у приглашённого.
     for event in history:
@@ -698,6 +705,12 @@ async def _render_discounts(
             invited_info = subscriptions.get(int(invited_tg)) or {}
             event["invited_subscription_name"] = invited_info.get("username") or ""
             event["invited_subscription_id"] = invited_info.get("id") or ""
+
+        # У строки «лояльность» — свои приглашённые, которых она учла.
+        for person in event.get("invited_people") or []:
+            person_info = subscriptions.get(int(person["telegram_id"])) or {}
+            person["subscription_name"] = person_info.get("username") or ""
+            person["subscription_id"] = person_info.get("id") or ""
 
     if filter_id:
         summary = [row for row in summary if row["telegram_id"] == filter_id]
@@ -866,12 +879,51 @@ async def _summary(
     )
 
 
+def _usage_invites(
+    usages: list[dict[str, Any]],
+    referrals: list[dict[str, Any]],
+) -> dict[int, list[dict[str, Any]]]:
+    """Какие приглашения вошли в каждую применённую скидку.
+
+    Новые записи связаны через `usage_id`. У старых связи нет — подбираем
+    по времени погашения (в пределах пяти минут), чтобы история не теряла
+    приглашённых.
+    """
+
+    linked: dict[int, list[dict[str, Any]]] = {}
+    for row in referrals:
+        usage_id = row.get("usage_id")
+        if usage_id and row["redeemed_at"] is not None:
+            linked.setdefault(int(usage_id), []).append(row)
+
+    unmatched = [
+        row
+        for row in referrals
+        if row["redeemed_at"] is not None and not row.get("usage_id")
+    ]
+    for usage in sorted(usages, key=lambda item: item["created_at"]):
+        usage_id = int(usage["id"])
+        if usage_id in linked or not unmatched:
+            continue
+        matches = [
+            row
+            for row in unmatched
+            if abs((row["redeemed_at"] - usage["created_at"]).total_seconds()) <= 300
+        ]
+        if matches:
+            linked[usage_id] = matches
+            matched = {id(row) for row in matches}
+            unmatched = [row for row in unmatched if id(row) not in matched]
+    return linked
+
+
 def _history(
     manual: list[dict[str, Any]],
     referrals: list[dict[str, Any]],
     usages: list[dict[str, Any]],
     config: dict[str, Any],
     timezone: str,
+    usage_invites: dict[int, list[dict[str, Any]]] | None = None,
 ) -> list[dict[str, Any]]:
     """Общая история: дата, кто, что и на каком основании.
 
@@ -900,10 +952,13 @@ def _history(
         )
 
     for row in referrals:
+        # Погашенные приглашения показываем внутри строки «лояльность»:
+        # отдельные строки были бы без действий и только путали.
+        if row["redeemed_at"] is not None:
+            continue
         invited = row["invited_name"] or (
             f"ID {row['invited_telegram_id']}" if row["invited_telegram_id"] else "—"
         )
-        redeemed = row["redeemed_at"] is not None
         events.append(
             {
                 "created": row["created_at"],
@@ -914,15 +969,24 @@ def _history(
                 "basis": invited,
                 "invited_telegram_id": row["invited_telegram_id"],
                 "invited_name": row["invited_name"],
-                "status": "использована" if redeemed else "действует",
-                "status_key": "used" if redeemed else "active",
-                "deletable": not redeemed,
+                "status": "действует",
+                "status_key": "active",
+                "deletable": True,
                 "id": row["id"],
                 "active": False,
             }
         )
 
     for row in usages:
+        people_rows = (usage_invites or {}).get(int(row["id"]), [])
+        people = [
+            {
+                "telegram_id": int(person["invited_telegram_id"]),
+                "name": person["invited_name"] or "",
+            }
+            for person in people_rows
+            if person["invited_telegram_id"] is not None
+        ][:3]
         events.append(
             {
                 "created": row["created_at"],
@@ -931,6 +995,8 @@ def _history(
                 "telegram_id": int(row["telegram_id"]),
                 "detail": f"−{row['percent']}%",
                 "basis": f"{row['referrals']} приглашённых",
+                "invited_people": people,
+                "more_invited": max(len(people_rows) - len(people), 0),
                 "status": "использована",
                 "status_key": "used",
                 "id": row["id"],
