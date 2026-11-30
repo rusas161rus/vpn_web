@@ -5,9 +5,10 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Annotated, Any
+from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Form, Request
+from fastapi import APIRouter, Form, Query, Request
 from fastapi.responses import RedirectResponse, Response
 
 from app import audit, cash
@@ -17,6 +18,18 @@ from app.formatting import money
 from app.templating import render
 
 router = APIRouter(include_in_schema=False)
+
+# Сколько операций показываем сразу; остальные — по кнопке.
+OPERATIONS_PAGE = 10
+
+# Подписи колонок, по которым можно сортировать.
+SORT_LABELS = {
+    "date": "Дата",
+    "kind": "Тип",
+    "amount": "Сумма",
+    "category": "Категория",
+    "source": "Источник",
+}
 
 FLASH = {
     "added": "Операция добавлена.",
@@ -32,7 +45,14 @@ SOON_DAYS = 7
 
 
 @router.get("/admin/cash", response_model=None)
-async def cash_page(request: Request, ok: str = "", months: int = 0) -> Response:
+async def cash_page(
+    request: Request,
+    ok: str = "",
+    months: int = 0,
+    sort: str = "date",
+    direction: Annotated[str, Query(alias="dir")] = "desc",
+    show_all: Annotated[int, Query(alias="all")] = 0,
+) -> Response:
     """Касса: итоги, операции и хостинги."""
 
     user, denied = await require_admin(request)
@@ -48,7 +68,14 @@ async def cash_page(request: Request, ok: str = "", months: int = 0) -> Response
             else "Оплата отмечена: расход в кассе, срок продлён на месяц."
         )
 
-    return await _render(request, user, flash=flash)
+    return await _render(
+        request,
+        user,
+        flash=flash,
+        sort=sort if sort in cash.SORT_FIELDS else "date",
+        direction=direction if direction in cash.DIRECTIONS else "desc",
+        show_all=bool(show_all),
+    )
 
 
 @router.post("/admin/cash")
@@ -341,6 +368,9 @@ async def _render(
     flash: str | None = None,
     error: str | None = None,
     form: dict[str, str] | None = None,
+    sort: str = "date",
+    direction: str = "desc",
+    show_all: bool = False,
     status_code: int = 200,
 ):
     """Страница кассы: и для GET, и для ошибок формы."""
@@ -348,7 +378,13 @@ async def _render(
     db = request.app.state.db
 
     totals = await cash.totals(db)
-    operations = await cash.transactions(db)
+    total_operations = await cash.count_transactions(db)
+    operations = await cash.transactions(
+        db,
+        limit=None if show_all else OPERATIONS_PAGE,
+        sort=sort,
+        direction=direction,
+    )
     hostings = await cash.hostings(db)
     today = _today(request)
 
@@ -413,6 +449,12 @@ async def _render(
             "today": today.isoformat(),
             "flash": flash,
             "error": error,
+            "show_all": show_all,
+            "page_size": OPERATIONS_PAGE,
+            "operations_total": total_operations,
+            "sort_links": _sort_links(sort, direction, show_all),
+            "expand_href": _cash_href(sort, direction, all_rows=True),
+            "collapse_href": _cash_href(sort, direction, all_rows=False),
             "form": form
             or {
                 "kind": cash.KIND_INCOME,
@@ -425,6 +467,37 @@ async def _render(
         },
         status_code=status_code,
     )
+
+
+def _sort_links(
+    sort: str,
+    direction: str,
+    show_all: bool,
+) -> dict[str, dict[str, Any]]:
+    """Ссылки в заголовках: клик по активной колонке меняет направление."""
+
+    links: dict[str, dict[str, Any]] = {}
+    for key, label in SORT_LABELS.items():
+        active = key == sort
+        arrow = ""
+        if active:
+            arrow = " ↑" if direction == "asc" else " ↓"
+        next_direction = "asc" if active and direction == "desc" else "desc"
+        links[key] = {
+            "href": _cash_href(key, next_direction, all_rows=show_all),
+            "label": label + arrow,
+            "active": active,
+        }
+    return links
+
+
+def _cash_href(sort: str, direction: str, *, all_rows: bool) -> str:
+    """Собрать ссылку на кассу с сортировкой и режимом показа."""
+
+    params = {"sort": sort, "dir": direction}
+    if all_rows:
+        params["all"] = "1"
+    return "/admin/cash?" + urlencode(params)
 
 
 def _today(request: Request) -> date:

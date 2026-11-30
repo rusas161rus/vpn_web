@@ -83,44 +83,6 @@
     </form>
   </div>
 
-  <h2 class="section-title">Операции</h2>
-  {% if operations %}
-  <div class="table-wrap">
-    <table class="table">
-      <thead>
-        <tr>
-          <th>Дата</th><th>Тип</th><th>Сумма</th><th>Категория</th>
-          <th>Источник</th><th>Примечание</th><th></th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for row in operations %}
-        <tr>
-          <td>{{ row.occurred_on }}</td>
-          <td>
-            <span class="badge badge--{{ 'active' if row.kind == 'income' else 'expired' }}">
-              {{ row.kind_label }}
-            </span>
-          </td>
-          <td>{{ row.amount }}</td>
-          <td>{{ row.category }}</td>
-          <td>{{ row.source }}</td>
-          <td class="wrap">{{ row.note }}</td>
-          <td class="table__actions">
-            <form method="post" action="/admin/cash/{{ row.id }}/delete">
-              <input type="hidden" name="csrf" value="{{ csrf }}">
-              <button class="btn btn-danger btn-small" type="submit">Удалить</button>
-            </form>
-          </td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  {% else %}
-  <p class="muted">Операций пока нет.</p>
-  {% endif %}
-
   <h2 class="section-title">Хостинги</h2>
   <p class="muted small">
     В месяц: <strong>{{ monthly_total }}</strong> · в год: <strong>{{ yearly_total }}</strong>
@@ -246,6 +208,64 @@
   </dialog>
   {% else %}
   <p class="muted">Хостинги не добавлены.</p>
+  {% endif %}
+
+  <h2 class="section-title">Операции</h2>
+  {% if operations %}
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th><a class="sort{% if sort_links.date.active %} sort--active{% endif %}"
+                 href="{{ sort_links.date.href }}">{{ sort_links.date.label }}</a></th>
+          <th><a class="sort{% if sort_links.kind.active %} sort--active{% endif %}"
+                 href="{{ sort_links.kind.href }}">{{ sort_links.kind.label }}</a></th>
+          <th><a class="sort{% if sort_links.amount.active %} sort--active{% endif %}"
+                 href="{{ sort_links.amount.href }}">{{ sort_links.amount.label }}</a></th>
+          <th><a class="sort{% if sort_links.category.active %} sort--active{% endif %}"
+                 href="{{ sort_links.category.href }}">{{ sort_links.category.label }}</a></th>
+          <th><a class="sort{% if sort_links.source.active %} sort--active{% endif %}"
+                 href="{{ sort_links.source.href }}">{{ sort_links.source.label }}</a></th>
+          <th>Примечание</th><th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in operations %}
+        <tr>
+          <td>{{ row.occurred_on }}</td>
+          <td>
+            <span class="badge badge--{{ 'active' if row.kind == 'income' else 'expired' }}">
+              {{ row.kind_label }}
+            </span>
+          </td>
+          <td>{{ row.amount }}</td>
+          <td>{{ row.category }}</td>
+          <td>{{ row.source }}</td>
+          <td class="wrap">{{ row.note }}</td>
+          <td class="table__actions">
+            <form method="post" action="/admin/cash/{{ row.id }}/delete">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <button class="btn btn-danger btn-small" type="submit">Удалить</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if operations_total > operations | length %}
+  <p class="muted small">
+    Показаны {{ operations | length }} из {{ operations_total }}.
+    <a class="link" href="{{ expand_href }}">Показать все</a>
+  </p>
+  {% elif show_all %}
+  <p class="muted small">
+    Все {{ operations_total }} операций.
+    <a class="link" href="{{ collapse_href }}">Свернуть до {{ page_size }}</a>
+  </p>
+  {% endif %}
+  {% else %}
+  <p class="muted">Операций пока нет.</p>
   {% endif %}
 </section>
 {% endblock %}

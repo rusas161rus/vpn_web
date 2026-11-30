@@ -37,10 +37,16 @@ def cash_stubs(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
             "expense_month": Decimal("500"),
         }
 
-    async def transactions(db: Any, limit: int = 100) -> list[dict[str, Any]]:
-        return [
+    async def transactions(
+        db: Any,
+        limit: int | None = 10,
+        sort: str = "date",
+        direction: str = "desc",
+    ) -> list[dict[str, Any]]:
+        captured["list"] = {"limit": limit, "sort": sort, "direction": direction}
+        rows = [
             {
-                "id": 1,
+                "id": index,
                 "kind": "income",
                 "occurred_on": date(2026, 11, 30),
                 "amount": Decimal("1500"),
@@ -49,7 +55,12 @@ def cash_stubs(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
                 "note": None,
                 "created_at": None,
             }
+            for index in range(1, 26)
         ]
+        return rows if limit is None else rows[:limit]
+
+    async def count_transactions(db: Any) -> int:
+        return 25
 
     async def hostings(db: Any) -> list[dict[str, Any]]:
         return [
@@ -83,6 +94,7 @@ def cash_stubs(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
     monkeypatch.setattr(cash, "totals", totals)
     monkeypatch.setattr(cash, "transactions", transactions)
+    monkeypatch.setattr(cash, "count_transactions", count_transactions)
     monkeypatch.setattr(cash, "hostings", hostings)
     monkeypatch.setattr(cash, "add_transaction", add_transaction)
     monkeypatch.setattr(cash, "pay_hosting", pay_hosting)
@@ -294,3 +306,54 @@ def test_pay_hosting_rejects_wrong_months() -> None:
 
     with pytest.raises(ValueError):
         asyncio.run(cash.pay_hosting(db, 9, 1, 0))
+
+
+def test_operations_limited_to_ten(
+    logged_client: TestClient,
+    cash_stubs: dict[str, Any],
+) -> None:
+    page = logged_client.get("/admin/cash")
+
+    assert cash_stubs["list"]["limit"] == 10
+    assert "Показаны 10 из 25" in page.text
+    assert "Показать все" in page.text
+
+
+def test_operations_show_all(
+    logged_client: TestClient,
+    cash_stubs: dict[str, Any],
+) -> None:
+    page = logged_client.get("/admin/cash?all=1")
+
+    assert cash_stubs["list"]["limit"] is None
+    assert "Свернуть до 10" in page.text
+
+
+def test_operations_sort(
+    logged_client: TestClient,
+    cash_stubs: dict[str, Any],
+) -> None:
+    page = logged_client.get("/admin/cash?sort=amount&dir=asc")
+
+    assert cash_stubs["list"]["sort"] == "amount"
+    assert cash_stubs["list"]["direction"] == "asc"
+    assert "Сумма ↑" in page.text
+
+
+def test_operations_sort_falls_back_to_date(
+    logged_client: TestClient,
+    cash_stubs: dict[str, Any],
+) -> None:
+    logged_client.get("/admin/cash?sort=drop&dir=sideways")
+
+    assert cash_stubs["list"]["sort"] == "date"
+    assert cash_stubs["list"]["direction"] == "desc"
+
+
+def test_operations_are_after_hostings(
+    logged_client: TestClient,
+    cash_stubs: dict[str, Any],
+) -> None:
+    page = logged_client.get("/admin/cash")
+
+    assert page.text.index("Хостинги") < page.text.index('section-title">Операции')

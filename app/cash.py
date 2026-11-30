@@ -25,6 +25,10 @@ CATEGORIES = (
     "прочее",
 )
 
+# Поля, по которым можно сортировать операции, и направления.
+SORT_FIELDS = ("date", "kind", "amount", "category", "source")
+DIRECTIONS = ("asc", "desc")
+
 
 async def add_transaction(
     db: Database,
@@ -70,19 +74,49 @@ async def delete_transaction(db: Database, transaction_id: int) -> bool:
     return bool(deleted)
 
 
-async def transactions(db: Database, limit: int = 100) -> list[dict[str, Any]]:
-    """Последние операции."""
+async def transactions(
+    db: Database,
+    limit: int | None = 10,
+    sort: str = "date",
+    direction: str = "desc",
+) -> list[dict[str, Any]]:
+    """Операции с сортировкой по белому списку полей.
+
+    Поле и направление передаются параметрами в `CASE`, а не подставляются
+    в текст запроса: так нет ни f-строк, ни риска инъекции. `LIMIT NULL`
+    в PostgreSQL означает «без ограничения» — так показываем все строки.
+    """
 
     rows = await db.fetch(
         """
         SELECT id, kind, occurred_on, amount, category, source, note, created_at
           FROM cash_transactions
-         ORDER BY occurred_on DESC, id DESC
-         LIMIT $1
+         ORDER BY
+               CASE WHEN $2 = 'date' AND $3 = 'asc' THEN occurred_on END ASC NULLS LAST,
+               CASE WHEN $2 = 'date' AND $3 = 'desc' THEN occurred_on END DESC NULLS LAST,
+               CASE WHEN $2 = 'kind' AND $3 = 'asc' THEN kind END ASC NULLS LAST,
+               CASE WHEN $2 = 'kind' AND $3 = 'desc' THEN kind END DESC NULLS LAST,
+               CASE WHEN $2 = 'amount' AND $3 = 'asc' THEN amount END ASC NULLS LAST,
+               CASE WHEN $2 = 'amount' AND $3 = 'desc' THEN amount END DESC NULLS LAST,
+               CASE WHEN $2 = 'category' AND $3 = 'asc' THEN category END ASC NULLS LAST,
+               CASE WHEN $2 = 'category' AND $3 = 'desc' THEN category END DESC NULLS LAST,
+               CASE WHEN $2 = 'source' AND $3 = 'asc' THEN source END ASC NULLS LAST,
+               CASE WHEN $2 = 'source' AND $3 = 'desc' THEN source END DESC NULLS LAST,
+               id DESC
+         LIMIT $1::int
         """,
         limit,
+        sort,
+        direction,
     )
     return [dict(row) for row in rows]
+
+
+async def count_transactions(db: Database) -> int:
+    """Сколько операций всего — для «Показать все» под таблицей."""
+
+    value = await db.fetchval("SELECT count(*) FROM cash_transactions")
+    return int(value or 0)
 
 
 async def totals(db: Database) -> dict[str, Decimal]:

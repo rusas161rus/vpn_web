@@ -867,3 +867,23 @@ code {
   justify-content: flex-end;
   margin-top: 16px;
 }
+
+/* --- Сортировка в таблицах --- */
+
+.sort {
+  color: var(--muted);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.sort:hover {
+  color: var(--text);
+}
+
+.sort--active {
+  color: var(--accent);
+}
+
+.link {
+  color: var(--accent);
+}
