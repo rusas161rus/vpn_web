@@ -591,3 +591,41 @@ def test_dashboard_shows_announcement_field(
 
     assert "Текущее сообщение" in page.text
     assert 'name="text"' in page.text
+
+
+class PanelWithSubscriptions:
+    """Две подписки: пригласивший и приглашённый."""
+
+    enabled = True
+
+    async def users_stream(self) -> list[dict[str, object]]:
+        return [
+            {"id": 42, "telegramId": ADMIN_TELEGRAM_ID, "username": "admin_sub"},
+            {"id": 57, "telegramId": 555000111, "username": "friend_sub"},
+        ]
+
+    async def close(self) -> None:
+        return None
+
+
+def test_history_shows_both_subscriptions(fake_db: FakeDatabase) -> None:
+    fake_db.add_referral(
+        ADMIN_TELEGRAM_ID,
+        count=1,
+        invited_name="Иван",
+        invited_telegram_id=555000111,
+    )
+    app = create_app(  # type: ignore[arg-type]
+        make_settings(),
+        database=fake_db,
+        remnawave=PanelWithSubscriptions(),
+    )
+
+    with TestClient(app) as client:
+        login(client)
+        page = client.get("/admin/discounts")
+
+    assert "admin_sub · id 42" in page.text
+    assert "приглашённый:" in page.text
+    assert "555000111" in page.text
+    assert "friend_sub · id 57" in page.text

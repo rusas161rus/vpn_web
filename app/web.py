@@ -211,6 +211,29 @@ async def cabinet_page(
     history += [(row["created_at"], _usage_row(row, timezone)) for row in usage_rows]
     history.sort(key=lambda item: item[0], reverse=True)
 
+    # Кого пригласил: id, имя от админа и название подписки из панели.
+    invited: list[dict[str, Any]] = []
+    for row in await loyalty.referrals_for(db, telegram_id):
+        invited_tg = row["invited_telegram_id"]
+        subscription = ""
+        if invited_tg is not None and panel.enabled:
+            try:
+                found = await panel.users_by_telegram_id(int(invited_tg))
+            except RemnawaveError as exc:
+                logger.warning("Remnawave: подписка приглашённого недоступна: %s", exc)
+                found = []
+            if found:
+                subscription = str(found[0].get("username") or "")
+
+        invited.append(
+            {
+                "telegram_id": invited_tg if invited_tg is not None else "—",
+                "name": row["invited_name"] or "—",
+                "subscription": subscription or "—",
+                "added_at": to_local(row["created_at"], timezone),
+            }
+        )
+
     return render(
         request,
         "cabinet.html",
@@ -234,6 +257,7 @@ async def cabinet_page(
             "traffic_empty": traffic_total == 0,
             "discount": _discount_card(active, timezone),
             "discount_history": [item[1] for item in history],
+            "invited": invited,
             "credentials": login_info,
             "announcement": notice["body"] if notice else "",
             "flash": CREDENTIAL_OK.get(ok),

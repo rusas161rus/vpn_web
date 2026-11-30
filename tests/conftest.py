@@ -225,6 +225,8 @@ class FakeDatabase:
 
         if "FROM loyalty_usages" in sql:
             return self._usage_list(args[1], int(args[0]))
+        if "FROM referrals" in sql and "referrer_telegram_id = $1" in sql:
+            return self._referrals_for(int(args[0]), int(args[1]))
         if "FROM referrals" in sql and "GROUP BY" in sql:
             return self._referral_summary(int(args[0]))
         if "FROM referrals" in sql:
@@ -414,6 +416,22 @@ class FakeDatabase:
                 totals[row["day"]] = totals.get(row["day"], 0) + int(row["bytes"])
         return [{"day": day, "bytes": value} for day, value in sorted(totals.items())]
 
+    def _referrals_for(self, telegram_id: int, limit: int) -> list[dict[str, Any]]:
+        rows = [
+            row
+            for row in reversed(self.referrals)
+            if row["referrer_telegram_id"] == telegram_id and not row["redeemed_at"]
+        ]
+        return [
+            {
+                "id": row["id"],
+                "invited_telegram_id": row["invited_telegram_id"],
+                "invited_name": row["invited_name"],
+                "created_at": row["created_at"],
+            }
+            for row in rows[:limit]
+        ]
+
     def _referral_count(self, telegram_id: int) -> int:
         return sum(
             1
@@ -476,11 +494,17 @@ class FakeDatabase:
         *,
         count: int = 1,
         invited_name: str = "друг",
+        invited_telegram_id: int | None = None,
     ) -> None:
         """Помощник тестов: сразу добавить N приглашённых."""
 
         for _ in range(count):
-            self._add_referral(referrer_telegram_id, None, invited_name, 0)
+            self._add_referral(
+                referrer_telegram_id,
+                invited_telegram_id,
+                invited_name,
+                0,
+            )
 
     def _create_discount(
         self,

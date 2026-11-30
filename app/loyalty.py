@@ -215,6 +215,28 @@ async def delete_usage(db: Database, usage_id: int) -> bool:
     return bool(deleted)
 
 
+async def referrals_for(
+    db: Database,
+    telegram_id: int,
+    limit: int = 20,
+) -> list[dict[str, Any]]:
+    """Кого пригласил человек: текущие приглашения, ещё не пошедшие в скидку."""
+
+    rows = await db.fetch(
+        """
+        SELECT id, invited_telegram_id, invited_name, created_at
+          FROM referrals
+         WHERE referrer_telegram_id = $1
+           AND redeemed_at IS NULL
+         ORDER BY id DESC
+         LIMIT $2
+        """,
+        telegram_id,
+        limit,
+    )
+    return [dict(row) for row in rows]
+
+
 async def recent(db: Database, limit: int = 50) -> list[dict[str, Any]]:
     """Текущие приглашения, которые ещё не пошли в скидку."""
 

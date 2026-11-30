@@ -224,3 +224,43 @@ def test_cabinet_has_live_nodes_markup() -> None:
     assert f'data-node="{NODE["uuid"]}"' in page.text
     assert 'data-field="speed"' in page.text
     assert "cabinet.js" in page.text
+
+
+class InviteePanel:
+    """Панель, которая знает подписку приглашённого."""
+
+    enabled = True
+
+    async def users_by_telegram_id(self, telegram_id: int) -> list[dict[str, Any]]:
+        if telegram_id == 555000111:
+            return [{"id": 57, "username": "friend_sub"}]
+        return []
+
+    async def devices(self, user_id: int) -> list[dict[str, Any]]:
+        return []
+
+    async def nodes(self) -> list[dict[str, Any]]:
+        return []
+
+    async def user_bandwidth(self, user_id: int, start: Any, end: Any) -> dict:
+        return {}
+
+    async def close(self) -> None:
+        return None
+
+
+def test_cabinet_shows_invited_people(fake_db: FakeDatabase) -> None:
+    fake_db.add_referral(
+        ADMIN_TELEGRAM_ID,
+        count=1,
+        invited_name="Иван",
+        invited_telegram_id=555000111,
+    )
+
+    with cabinet_client(InviteePanel(), fake_db) as client:
+        page = client.get("/cabinet")
+
+    assert "Приглашённые" in page.text
+    assert "Иван" in page.text
+    assert "Telegram ID 555000111" in page.text
+    assert "подписка friend_sub" in page.text

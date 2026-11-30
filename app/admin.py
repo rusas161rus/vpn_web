@@ -687,6 +687,18 @@ async def _render_discounts(
 
     history = _history(manual, referrals, usages, config, timezone)
 
+    # Имя подписки и её id из панели — и у пригласившего, и у приглашённого.
+    for event in history:
+        info = subscriptions.get(int(event["telegram_id"]))
+        event["subscription_name"] = (info or {}).get("username") or ""
+        event["subscription_id"] = (info or {}).get("id") or ""
+
+        invited_tg = event.get("invited_telegram_id")
+        if invited_tg:
+            invited_info = subscriptions.get(int(invited_tg)) or {}
+            event["invited_subscription_name"] = invited_info.get("username") or ""
+            event["invited_subscription_id"] = invited_info.get("id") or ""
+
     if filter_id:
         summary = [row for row in summary if row["telegram_id"] == filter_id]
         history = [row for row in history if row["telegram_id"] == filter_id]
@@ -899,6 +911,8 @@ def _history(
                 "telegram_id": int(row["referrer_telegram_id"]),
                 "detail": f"+{config['percent_per_referral']}%",
                 "basis": invited,
+                "invited_telegram_id": row["invited_telegram_id"],
+                "invited_name": row["invited_name"],
                 "status": "действует",
                 "status_key": "active",
                 "id": row["id"],
