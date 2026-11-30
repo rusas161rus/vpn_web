@@ -107,6 +107,7 @@ async def start_login(request: Request) -> JSONResponse:
     browser = request.cookies.get(COOKIE_BROWSER) or new_token()
     ttl = settings.login_token_ttl_minutes * 60
     await db.create_login_session(token_hash(token), browser, ttl)
+    logger.info("Вход: создан токен входа (ip=%s)", client_ip(request))
 
     expires_at = datetime.now(UTC) + timedelta(seconds=ttl)
     response = JSONResponse(

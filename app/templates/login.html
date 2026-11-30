@@ -15,9 +15,11 @@
     Войти через Telegram
   </button>
   <a class="btn btn-ghost" href="#" data-login-link hidden
-     target="_blank" rel="noopener">Открыть Telegram вручную</a>
+     target="_blank" rel="noopener noreferrer">Открыть Telegram</a>
   <p class="login__status" data-login-status hidden role="status" aria-live="polite"></p>
-  <p class="login__hint">Пароль не нужен: вход подтверждает наш бот в Telegram.</p>
+  <p class="login__hint">
+    Откроется Telegram. Нажмите там «Запустить» — кабинет появится сам.
+  </p>
   {% else %}
   <div class="alert" role="note">
     Вход ещё не настроен: заполните <code>BOT_USERNAME</code> в <code>.env</code>
