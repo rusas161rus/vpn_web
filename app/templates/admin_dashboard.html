@@ -11,6 +11,7 @@
   <p class="muted">{{ display_name }}</p>
 
   {% if flash %}<p class="flash">{{ flash }}</p>{% endif %}
+  {% if error %}<p class="flash flash--error">{{ error }}</p>{% endif %}
 
   <div class="grid">
     <div class="stat">
@@ -51,6 +52,31 @@
       </div>
       <p class="muted small">Изменено: {{ config_updated_at }}. Бот забирает флаги раз в минуту.</p>
     </form>
+  </div>
+
+  <h2 class="section-title">Сообщение в кабинете</h2>
+  <p class="muted small">
+    Показывается сверху кабинета у всех пользователей. Пустое — не сохранится.
+  </p>
+  <div class="panel">
+    <form class="form" method="post" action="/admin/announcement">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="field field--wide">
+        <span>Текст</span>
+        <textarea class="input" name="text" rows="4" maxlength="2000"
+                  placeholder="Например: 1 декабря плановые работы с 3:00 до 5:00">{% if announcement %}{{ announcement.body }}{% endif %}</textarea>
+      </label>
+      <div class="form__actions">
+        <button class="btn btn-primary btn-small" type="submit">Сохранить</button>
+      </div>
+    </form>
+    {% if announcement %}
+    <form method="post" action="/admin/announcement/delete">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="btn btn-danger btn-small" type="submit">Удалить сообщение</button>
+    </form>
+    <p class="muted small">Изменено: {{ announcement_updated_at }}</p>
+    {% endif %}
   </div>
 
   <h2 class="section-title">Последний пульс</h2>

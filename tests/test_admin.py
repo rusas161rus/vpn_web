@@ -485,3 +485,109 @@ def test_active_discounts_counts_referrals(
     )
     assert match is not None
     assert match.group(1) == "1"
+
+
+def test_announcement_saved_and_shown(
+    logged_client: TestClient,
+    fake_db: FakeDatabase,
+) -> None:
+    response = logged_client.post(
+        "/admin/announcement",
+        data={"csrf": csrf(logged_client), "text": "1 декабря работы с 3:00 до 5:00"},
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    assert response.headers["location"].endswith("ok=announcement_saved")
+    assert fake_db.announcement["body"] == "1 декабря работы с 3:00 до 5:00"
+    assert "1 декабря работы с 3:00 до 5:00" in logged_client.get("/cabinet").text
+    assert fake_db.audit[-1]["action"] == "announcement.save"
+
+
+def test_announcement_is_edited(
+    logged_client: TestClient,
+    fake_db: FakeDatabase,
+) -> None:
+    logged_client.post(
+        "/admin/announcement",
+        data={"csrf": csrf(logged_client), "text": "Старое"},
+    )
+    logged_client.post(
+        "/admin/announcement",
+        data={"csrf": csrf(logged_client), "text": "Новое"},
+    )
+
+    cabinet = logged_client.get("/cabinet")
+
+    assert "Новое" in cabinet.text
+    assert "Старое" not in cabinet.text
+
+
+def test_announcement_deleted(
+    logged_client: TestClient,
+    fake_db: FakeDatabase,
+) -> None:
+    logged_client.post(
+        "/admin/announcement",
+        data={"csrf": csrf(logged_client), "text": "Текст"},
+    )
+
+    response = logged_client.post(
+        "/admin/announcement/delete",
+        data={"csrf": csrf(logged_client)},
+        follow_redirects=False,
+    )
+
+    assert response.headers["location"].endswith("ok=announcement_deleted")
+    assert fake_db.announcement is None
+    assert "notice__text" not in logged_client.get("/cabinet").text
+    assert fake_db.audit[-1]["action"] == "announcement.delete"
+
+
+def test_announcement_empty_is_rejected(
+    logged_client: TestClient,
+    fake_db: FakeDatabase,
+) -> None:
+    response = logged_client.post(
+        "/admin/announcement",
+        data={"csrf": csrf(logged_client), "text": "   "},
+        follow_redirects=False,
+    )
+
+    assert response.headers["location"].endswith("err=announcement")
+    assert fake_db.announcement is None
+
+
+def test_announcement_seen_by_other_user(
+    logged_client: TestClient,
+    fake_db: FakeDatabase,
+) -> None:
+    logged_client.post(
+        "/admin/announcement",
+        data={"csrf": csrf(logged_client), "text": "Общее сообщение"},
+    )
+
+    app = create_app(  # type: ignore[arg-type]
+        make_settings(),
+        database=fake_db,
+    )
+    with TestClient(app) as client:
+        login(client, telegram_id=555000111, username="other_user")
+        cabinet = client.get("/cabinet")
+
+    assert "Общее сообщение" in cabinet.text
+
+
+def test_dashboard_shows_announcement_field(
+    logged_client: TestClient,
+    fake_db: FakeDatabase,
+) -> None:
+    logged_client.post(
+        "/admin/announcement",
+        data={"csrf": csrf(logged_client), "text": "Текущее сообщение"},
+    )
+
+    page = logged_client.get("/admin")
+
+    assert "Текущее сообщение" in page.text
+    assert 'name="text"' in page.text

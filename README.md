@@ -24,6 +24,7 @@ Nginx Proxy Manager (TLS и домен на нём, в compose его нет).
 | [app/loyalty.py](app/loyalty.py) | Приглашённые, процент за человека, итоговая цена |
 | [app/cash.py](app/cash.py) | Касса: доходы/расходы, остаток, хостинги и оплата |
 | [app/audit.py](app/audit.py) | Журнал действий администраторов |
+| [app/announcement.py](app/announcement.py) | Информационное сообщение админа для кабинета |
 | [app/remnawave.py](app/remnawave.py) | Read-only клиент панели: подписки, устройства, ноды |
 | [app/traffic.py](app/traffic.py) | Трафик по дням: история панели, запасной вариант — свои снимки |
 | [app/cache.py](app/cache.py) | TTL-кэш ответов панели (60 секунд) |
@@ -42,6 +43,7 @@ Nginx Proxy Manager (TLS и домен на нём, в compose его нет).
 | [app/migrations/0004_traffic.sql](app/migrations/0004_traffic.sql) | traffic_state, traffic_daily |
 | [app/migrations/0005_loyalty_usage.sql](app/migrations/0005_loyalty_usage.sql) | loyalty_usages, redeemed_at |
 | [app/migrations/0006_credentials.sql](app/migrations/0006_credentials.sql) | web_credentials (логин и пароль) |
+| [app/migrations/0007_announcement.sql](app/migrations/0007_announcement.sql) | announcement (сообщение для кабинета) |
 | [app/templates/login.html](app/templates/login.html) | Окно авторизации с логотипом |
 | [app/templates/cabinet.html](app/templates/cabinet.html) | Кабинет: скидка, история, сессия |
 | [app/templates/admin_dashboard.html](app/templates/admin_dashboard.html) | Сводка, флаги бота, пульс, журнал |

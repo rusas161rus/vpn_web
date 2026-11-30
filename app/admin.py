@@ -15,7 +15,7 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, Form, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
-from app import audit, botconfig, discounts, loyalty
+from app import announcement, audit, botconfig, discounts, loyalty
 from app.auth import current_user, display_name
 from app.formatting import money, parse_local, to_local
 from app.remnawave import RemnawaveError
@@ -43,7 +43,15 @@ FLASH = {
     "referral_deleted": "Приглашение удалено.",
     "loyalty_used": "Скидка отмечена использованной — запись осталась в истории.",
     "usage_deleted": "Запись об использовании удалена.",
+    "announcement_saved": "Сообщение в кабинете сохранено.",
+    "announcement_deleted": "Сообщение убрано из кабинета.",
     "nothing": "Ничего не изменилось: запись не найдена или уже погашена.",
+}
+
+# Ошибки страниц, которые видит админ (код в ссылке, текст здесь).
+ERRORS = {
+    "announcement": "Сообщение пустое или длиннее 2000 символов.",
+    "flags": "Флаги не сохранены: попробуйте ещё раз.",
 }
 
 
@@ -110,7 +118,7 @@ async def _stats(db: Any) -> dict[str, int]:
 
 
 @router.get("/admin", response_model=None)
-async def dashboard(request: Request, ok: str = "") -> Response:
+async def dashboard(request: Request, ok: str = "", err: str = "") -> Response:
     """Сводка: счётчики, флаги бота, последний пульс, журнал."""
 
     user, denied = await require_admin(request)
@@ -124,6 +132,7 @@ async def dashboard(request: Request, ok: str = "") -> Response:
 
     config = await botconfig.load(db)
     heartbeat = await botconfig.latest_heartbeat(db)
+    current_announcement = await announcement.load(db)
     # Журнал — только последние события: страница не должна расти с каждым кликом.
     entries = await audit.recent(db, AUDIT_PAGE)
 
@@ -137,6 +146,12 @@ async def dashboard(request: Request, ok: str = "") -> Response:
             "stats": await _stats(db),
             "config": config,
             "config_updated_at": to_local(config["updated_at"], timezone),
+            "announcement": current_announcement,
+            "announcement_updated_at": (
+                to_local(current_announcement["updated_at"], timezone)
+                if current_announcement
+                else ""
+            ),
             "heartbeat": heartbeat,
             "heartbeat_at": (
                 to_local(heartbeat["received_at"], timezone) if heartbeat else "—"
@@ -151,9 +166,70 @@ async def dashboard(request: Request, ok: str = "") -> Response:
                 for entry in entries
             ],
             "flash": FLASH.get(ok),
+            "error": ERRORS.get(err),
             "audit_page": AUDIT_PAGE,
         },
     )
+
+
+@router.post("/admin/announcement")
+async def save_announcement(
+    request: Request,
+    csrf: Annotated[str, Form()] = "",
+    text: Annotated[str, Form()] = "",
+) -> Response:
+    """Опубликовать или отредактировать сообщение для кабинета."""
+
+    user, denied = await require_admin(request)
+    if denied is not None:
+        return denied
+    assert user is not None  # mypy: после проверки denied пользователь есть
+
+    if not _csrf_ok(request, csrf):
+        return _denied(request, "Форма устарела. Обновите страницу и повторите.")
+
+    admin_id = int(user["telegram_id"])
+    db = request.app.state.db
+    try:
+        await announcement.save(db, text, admin_id)
+    except ValueError:
+        return RedirectResponse("/admin?err=announcement", status_code=303)
+
+    await audit.write(
+        db,
+        admin_telegram_id=admin_id,
+        action="announcement.save",
+        payload={"length": len(text.strip())},
+    )
+    return RedirectResponse("/admin?ok=announcement_saved", status_code=303)
+
+
+@router.post("/admin/announcement/delete")
+async def delete_announcement(
+    request: Request,
+    csrf: Annotated[str, Form()] = "",
+) -> Response:
+    """Убрать сообщение из кабинета."""
+
+    user, denied = await require_admin(request)
+    if denied is not None:
+        return denied
+    assert user is not None  # mypy: после проверки denied пользователь есть
+
+    if not _csrf_ok(request, csrf):
+        return _denied(request, "Форма устарела. Обновите страницу и повторите.")
+
+    admin_id = int(user["telegram_id"])
+    db = request.app.state.db
+    if not await announcement.delete(db):
+        return RedirectResponse("/admin?ok=nothing", status_code=303)
+
+    await audit.write(
+        db,
+        admin_telegram_id=admin_id,
+        action="announcement.delete",
+    )
+    return RedirectResponse("/admin?ok=announcement_deleted", status_code=303)
 
 
 @router.post("/admin/flags")

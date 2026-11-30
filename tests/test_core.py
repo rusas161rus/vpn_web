@@ -89,7 +89,7 @@ def test_login_page_has_active_button(client: TestClient) -> None:
     response = client.get("/login")
     assert response.status_code == 200
     assert "Личный кабинет" in response.text
-    assert "/static/logo.svg" in response.text
+    assert "/static/logo.png" in response.text
     assert "Войти через Telegram" in response.text
     # Кнопка активна: шаг 2 подключил вход.
     assert "data-login-button" in response.text
@@ -98,9 +98,9 @@ def test_login_page_has_active_button(client: TestClient) -> None:
 
 
 def test_static_logo_is_served(client: TestClient) -> None:
-    response = client.get("/static/logo.svg")
+    response = client.get("/static/logo.png")
     assert response.status_code == 200
-    assert "svg" in response.headers["content-type"]
+    assert "png" in response.headers["content-type"]
 
 
 def test_login_script_is_served(client: TestClient) -> None:

@@ -14,7 +14,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Form, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
-from app import audit, credentials, discounts, loyalty, traffic
+from app import announcement, audit, credentials, discounts, loyalty, traffic
 from app.auth import COOKIE_SESSION, client_ip, current_user, display_name
 from app.formatting import (
     country_flag,
@@ -203,6 +203,7 @@ async def cabinet_page(
     manual_rows = await discounts.history(db, telegram_id)
     usage_rows = await loyalty.usages(db, telegram_id=telegram_id, limit=20)
     login_info = await credentials.get_for_user(db, telegram_id)
+    notice = await announcement.load(db)
 
     history: list[tuple[datetime, dict[str, Any]]] = [
         (row["created_at"], _discount_row(row, timezone)) for row in manual_rows
@@ -234,6 +235,7 @@ async def cabinet_page(
             "discount": _discount_card(active, timezone),
             "discount_history": [item[1] for item in history],
             "credentials": login_info,
+            "announcement": notice["body"] if notice else "",
             "flash": CREDENTIAL_OK.get(ok),
             "credential_error": CREDENTIAL_ERRORS.get(err),
         },

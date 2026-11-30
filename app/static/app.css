@@ -1,4 +1,4 @@
-/* Единственный файл стилей: без сборки фронтенда и без inline-стилей
+﻿/* Единственный файл стилей: без сборки фронтенда и без inline-стилей
    (inline запрещён политикой CSP из app/main.py). */
 
 :root {
@@ -67,7 +67,12 @@ body {
 
 .login__logo {
   display: block;
+  width: 84px;
+  height: 84px;
   margin: 0 auto 20px;
+  padding: 8px;
+  background: #fff;
+  border-radius: 20px;
   filter: drop-shadow(0 10px 24px rgba(79, 140, 255, 0.35));
 }
 
@@ -196,6 +201,14 @@ body {
   color: var(--text);
   font-weight: 600;
   text-decoration: none;
+}
+
+.topbar__brand img {
+  width: 32px;
+  height: 32px;
+  padding: 3px;
+  background: #fff;
+  border-radius: 9px;
 }
 
 .card-wide {
@@ -886,4 +899,29 @@ code {
 
 .link {
   color: var(--accent);
+}
+
+/* --- Сообщение админа и многострочные поля --- */
+
+textarea.input {
+  width: 100%;
+  min-height: 96px;
+  resize: vertical;
+}
+
+.form > .field {
+  width: 100%;
+}
+
+.notice {
+  margin: 18px 0 6px;
+  padding: 14px 16px;
+  border: 1px solid rgba(79, 140, 255, 0.35);
+  border-radius: 12px;
+  background: rgba(79, 140, 255, 0.08);
+}
+
+.notice__text {
+  margin: 0;
+  white-space: pre-line;
 }

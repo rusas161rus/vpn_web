@@ -68,6 +68,9 @@ class FakeDatabase:
         # Вход по логину и паролю
         self.credentials: dict[int, dict[str, Any]] = {}
 
+        # Информационное сообщение админа для кабинета
+        self.announcement: dict[str, Any] | None = None
+
     async def start(self) -> None:
         self.started = True
 
@@ -182,6 +185,14 @@ class FakeDatabase:
 
         if "AS users," in sql:
             return self._stats()
+        if "FROM announcement" in sql:
+            return self.announcement
+        if "INSERT INTO announcement" in sql:
+            self.announcement = {
+                "body": args[0],
+                "updated_at": datetime.now(UTC),
+            }
+            return dict(self.announcement)
         if "FROM web_credentials" in sql and "WHERE login" in sql:
             return next(
                 (row for row in self.credentials.values() if row["login"] == args[0]),
@@ -245,6 +256,10 @@ class FakeDatabase:
     async def fetchval(self, query: str, *args: Any) -> Any:
         sql = _flat(query)
 
+        if "DELETE FROM announcement" in sql:
+            removed = self.announcement is not None
+            self.announcement = None
+            return True if removed else None
         if "DELETE FROM loyalty_usages" in sql:
             target = int(args[0])
             for index, row in enumerate(self.loyalty_usages):

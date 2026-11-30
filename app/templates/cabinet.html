@@ -13,6 +13,12 @@
   {% if flash %}<p class="flash">{{ flash }}</p>{% endif %}
   {% if credential_error %}<p class="flash flash--error">{{ credential_error }}</p>{% endif %}
 
+  {% if announcement %}
+  <div class="notice">
+    <p class="notice__text">{{ announcement }}</p>
+  </div>
+  {% endif %}
+
   {% if not panel_configured %}
   <div class="alert" role="note">
     Панель VPN не настроена: администратору нужно заполнить
