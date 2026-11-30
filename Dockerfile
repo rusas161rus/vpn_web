@@ -20,6 +20,10 @@ RUN pip install --no-cache-dir -r requirements.txt
 # Только код приложения: тесты и deploy в образе не нужны.
 COPY app ./app
 
+# Коммит сборки: CI передаёт его сюда, /version показывает запущенный код.
+ARG GIT_REVISION=dev
+ENV GIT_REVISION=$GIT_REVISION
+
 # Непривилегированный пользователь: контейнеру нечего делать от root.
 RUN useradd --system --uid 10001 --no-create-home appuser
 USER appuser

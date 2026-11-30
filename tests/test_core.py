@@ -169,3 +169,13 @@ def test_pages_and_static_are_revalidated(client: TestClient) -> None:
     assert page.headers["vary"] == "Cookie"
     # Версионированная статика — с проверкой на сервере.
     assert asset.headers["cache-control"] == "no-cache"
+
+
+def test_version_is_served(client: TestClient) -> None:
+    """По /version видно, какой коммит запущен в контейнере."""
+
+    response = client.get("/version")
+
+    assert response.status_code == 200
+    assert "revision" in response.json()
+    assert response.headers["cache-control"] == "no-store"

@@ -28,6 +28,7 @@ from app.ratelimit import SlidingWindow
 from app.remnawave import RemnawaveError
 from app.security import csrf_ok, new_token, token_hash
 from app.templating import render
+from app.version import REVISION
 
 logger = logging.getLogger(__name__)
 
@@ -386,6 +387,16 @@ async def cabinet_traffic(request: Request) -> Response:
     rows, total, peak = _traffic_rows(points)
     return JSONResponse(
         {"rows": rows, "total": human_bytes(total), "max": peak},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.get("/version", response_model=None)
+async def version() -> JSONResponse:
+    """Коммит, из которого собран образ: помогает проверять обновления."""
+
+    return JSONResponse(
+        {"revision": REVISION},
         headers={"Cache-Control": "no-store"},
     )
 
