@@ -334,24 +334,29 @@ class Database:
         )
 
     async def cabinet_session_user(self, token_hash: str) -> dict[str, Any] | None:
-        """Пользователь по cookie сессии; None — сессии нет или она истекла."""
+        """Пользователь по cookie сессии; None — сессии нет или она истекла.
+
+        Псевдоним `profile`, а не `user`: `user` в PostgreSQL —
+        зарезервированное слово, и `user.telegram_id` не разбирается.
+        """
 
         row = await self.pool.fetchrow(
             """
-            WITH session AS (
+            WITH active_session AS (
                 UPDATE cabinet_sessions
                    SET last_used_at = now()
                  WHERE token_hash = $1 AND expires_at > now()
                 RETURNING telegram_id, created_at, expires_at
             )
-            SELECT user.telegram_id,
-                   user.username,
-                   user.first_seen_at,
-                   user.last_seen_at,
-                   session.created_at,
-                   session.expires_at
-              FROM session
-              JOIN users AS user ON user.telegram_id = session.telegram_id
+            SELECT profile.telegram_id,
+                   profile.username,
+                   profile.first_seen_at,
+                   profile.last_seen_at,
+                   active_session.created_at,
+                   active_session.expires_at
+              FROM active_session
+              JOIN users AS profile
+                ON profile.telegram_id = active_session.telegram_id
             """,
             token_hash,
         )
