@@ -386,3 +386,61 @@ def test_summary_shows_subscription_from_panel(fake_db: FakeDatabase) -> None:
 
     assert "ivan_vpn" in page.text
     assert "<td>42</td>" in page.text
+
+
+def test_summary_and_history_limited_to_ten(
+    logged_client: TestClient,
+    fake_db: FakeDatabase,
+) -> None:
+    for index in range(12):
+        fake_db.add_referral(100000 + index, count=1)
+
+    page = logged_client.get("/admin/discounts")
+
+    assert page.text.count("Показаны 10 из 12") == 2
+
+
+def test_summary_expands(
+    logged_client: TestClient,
+    fake_db: FakeDatabase,
+) -> None:
+    for index in range(12):
+        fake_db.add_referral(100000 + index, count=1)
+
+    page = logged_client.get("/admin/discounts?rows=1")
+
+    assert "Свернуть до 10" in page.text
+    assert "Показаны 10 из 12" in page.text
+
+
+def test_history_expands(
+    logged_client: TestClient,
+    fake_db: FakeDatabase,
+) -> None:
+    for index in range(12):
+        fake_db.add_referral(100000 + index, count=1)
+
+    page = logged_client.get("/admin/discounts?history=1")
+
+    assert "Все 12." in page.text
+    assert "Показаны 10 из 12" in page.text
+
+
+def test_filter_is_kept_when_expanding(
+    logged_client: TestClient,
+    fake_db: FakeDatabase,
+) -> None:
+    fake_db.add_referral(ADMIN_TELEGRAM_ID, count=11)
+    fake_db.add_referral(555000111, count=2)
+
+    page = logged_client.get(f"/admin/discounts?telegram_id={ADMIN_TELEGRAM_ID}")
+
+    assert f"telegram_id={ADMIN_TELEGRAM_ID}" in page.text
+    assert "history=1" in page.text
+    assert "Показаны 10 из 11" in page.text
+
+
+def test_pages_include_scroll_restore(client: TestClient) -> None:
+    page = client.get("/login")
+
+    assert "scroll.js" in page.text

@@ -142,6 +142,17 @@
       </tbody>
     </table>
   </div>
+  {% if rows_total > rows | length %}
+  <p class="muted small">
+    Показаны {{ rows | length }} из {{ rows_total }}.
+    <a class="link" href="{{ rows_href }}">Показать всех</a>
+  </p>
+  {% elif rows_all and rows_total > page_size %}
+  <p class="muted small">
+    Все {{ rows_total }}.
+    <a class="link" href="{{ rows_href }}">Свернуть до {{ page_size }}</a>
+  </p>
+  {% endif %}
   {% else %}
   <p class="muted">Скидок пока нет.</p>
   {% endif %}
@@ -198,6 +209,17 @@
       </tbody>
     </table>
   </div>
+  {% if history_total > history | length %}
+  <p class="muted small">
+    Показаны {{ history | length }} из {{ history_total }}.
+    <a class="link" href="{{ history_href }}">Показать всех</a>
+  </p>
+  {% elif history_all and history_total > page_size %}
+  <p class="muted small">
+    Все {{ history_total }}.
+    <a class="link" href="{{ history_href }}">Свернуть до {{ page_size }}</a>
+  </p>
+  {% endif %}
   {% else %}
   <p class="muted">Пока пусто.</p>
   {% endif %}

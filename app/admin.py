@@ -10,8 +10,9 @@ import logging
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Annotated, Any
+from urllib.parse import urlencode
 
-from fastapi import APIRouter, Form, Request
+from fastapi import APIRouter, Form, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from app import audit, botconfig, discounts, loyalty
@@ -24,6 +25,9 @@ from app.templating import render
 logger = logging.getLogger(__name__)
 
 router = APIRouter(include_in_schema=False)
+
+# Сколько строк сводки и истории показываем сразу; остальные — по кнопке.
+DISCOUNTS_PAGE = 10
 
 # Сообщения после успешных действий: код в ссылке, текст здесь.
 FLASH = {
@@ -184,6 +188,8 @@ async def discounts_page(
     request: Request,
     ok: str = "",
     telegram_id: str = "",
+    rows_all: Annotated[int, Query(alias="rows")] = 0,
+    history_all: Annotated[int, Query(alias="history")] = 0,
 ) -> Response:
     """Список скидок и форма выдачи новой."""
 
@@ -193,7 +199,12 @@ async def discounts_page(
     assert user is not None  # mypy: после проверки denied пользователь есть
 
     return await _render_discounts(
-        request, user, flash=FLASH.get(ok), telegram_id=telegram_id
+        request,
+        user,
+        flash=FLASH.get(ok),
+        telegram_id=telegram_id,
+        rows_all=bool(rows_all),
+        history_all=bool(history_all),
     )
 
 
@@ -565,6 +576,8 @@ async def _render_discounts(
     form: dict[str, str] | None = None,
     referral_form: dict[str, str] | None = None,
     telegram_id: str = "",
+    rows_all: bool = False,
+    history_all: bool = False,
     status_code: int = 200,
 ) -> HTMLResponse:
     """Одна страница: параметры, выдача, приглашённые, сводка и история."""
@@ -578,7 +591,7 @@ async def _render_discounts(
     manual = await discounts.list_all(db, limit=200, telegram_id=filter_id)
     referrals = await loyalty.recent(db, limit=200)
     usages = await loyalty.usages(db, limit=200)
-    summary = await _summary(db, config)
+    summary = await _summary(db, config, limit=500)
     subscriptions = await _subscription_index(request)
     for row in summary:
         info = subscriptions.get(int(row["telegram_id"]))
@@ -590,6 +603,13 @@ async def _render_discounts(
     if filter_id:
         summary = [row for row in summary if row["telegram_id"] == filter_id]
         history = [row for row in history if row["telegram_id"] == filter_id]
+
+    rows_total = len(summary)
+    history_total = len(history)
+    if not rows_all:
+        summary = summary[:DISCOUNTS_PAGE]
+    if not history_all:
+        history = history[:DISCOUNTS_PAGE]
 
     return render(
         request,
@@ -604,6 +624,21 @@ async def _render_discounts(
             "settings_updated_at": to_local(config["updated_at"], timezone),
             "rows": summary,
             "history": history,
+            "rows_total": rows_total,
+            "history_total": history_total,
+            "rows_all": rows_all,
+            "history_all": history_all,
+            "page_size": DISCOUNTS_PAGE,
+            "rows_href": _discounts_href(
+                filter_id,
+                rows_all=not rows_all,
+                history_all=history_all,
+            ),
+            "history_href": _discounts_href(
+                filter_id,
+                rows_all=rows_all,
+                history_all=not history_all,
+            ),
             "flash": flash,
             "error": error,
             "form": form
@@ -614,6 +649,24 @@ async def _render_discounts(
         },
         status_code=status_code,
     )
+
+
+def _discounts_href(
+    telegram_id: int | None,
+    *,
+    rows_all: bool,
+    history_all: bool,
+) -> str:
+    """Ссылка на страницу скидок: фильтр и раскрытые списки сохраняются."""
+
+    params: dict[str, str] = {}
+    if telegram_id:
+        params["telegram_id"] = str(telegram_id)
+    if rows_all:
+        params["rows"] = "1"
+    if history_all:
+        params["history"] = "1"
+    return "/admin/discounts" + (f"?{urlencode(params)}" if params else "")
 
 
 async def _subscription_index(request: Request) -> dict[int, dict[str, Any]]:
@@ -649,10 +702,11 @@ async def _subscription_index(request: Request) -> dict[int, dict[str, Any]]:
 async def _summary(
     db: Any,
     config: dict[str, Any],
+    limit: int = 500,
 ) -> list[dict[str, Any]]:
     """Сводка по людям: приглашённые, ручная скидка и итоговая цена."""
 
-    referral_rows = await loyalty.summary(db)
+    referral_rows = await loyalty.summary(db, limit=limit)
     manual_rows = await discounts.list_all(db, limit=200)
 
     manual: dict[int, int] = {}
@@ -674,6 +728,7 @@ async def _summary(
             "people": row["people"],
             "referral_percent": row["percent"],
             "manual_percent": manual.get(telegram_id, 0),
+            "last_at": row["last_at"],
         }
 
     for telegram_id, percent in manual.items():
@@ -685,6 +740,7 @@ async def _summary(
                 "people": 0,
                 "referral_percent": 0,
                 "manual_percent": 0,
+                "last_at": None,
             },
         )
         entry["manual_percent"] = max(int(entry["manual_percent"]), percent)
@@ -700,7 +756,14 @@ async def _summary(
 
     return sorted(
         result,
-        key=lambda row: (-row["percent"], -row["people"], row["telegram_id"]),
+        # Сначала те, кто пригласил кого-то недавно: «последние приглашённые».
+        key=lambda row: (
+            row["last_at"] is None,
+            -(row["last_at"].timestamp() if row["last_at"] else 0),
+            -row["percent"],
+            -row["people"],
+            row["telegram_id"],
+        ),
     )
 
 
@@ -776,7 +839,7 @@ def _history(
     for event in events:
         event["created_at"] = to_local(event.pop("created"), timezone)
 
-    return events[:100]
+    return events
 
 
 def _status(row: dict[str, Any]) -> tuple[str, str]:
