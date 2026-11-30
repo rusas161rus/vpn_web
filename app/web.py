@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Form, Request, Response
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from app import audit, credentials, discounts, loyalty, traffic
 from app.auth import COOKIE_SESSION, client_ip, current_user, display_name
@@ -311,6 +311,32 @@ async def delete_credentials(
     return RedirectResponse("/cabinet?ok=credentials_deleted", status_code=303)
 
 
+@router.get("/cabinet/nodes.json", response_model=None)
+async def cabinet_nodes(request: Request) -> Response:
+    """JSON для живого обновления таблицы серверов без перезагрузки страницы.
+
+    Только для своей сессии: список нод общий, но доступ — после входа.
+    Кэш панели (60 секунд) не даёт дёргать Remnawave на каждый опрос.
+    """
+
+    user = await current_user(request)
+    if user is None:
+        return JSONResponse({"error": "unauthorized"}, status_code=401)
+
+    panel = request.app.state.remnawave
+    nodes: list[dict[str, Any]] = []
+    if panel.enabled:
+        try:
+            nodes = [_node(item) for item in await panel.nodes()]
+        except RemnawaveError as exc:
+            logger.warning("Remnawave недоступен для JSON серверов: %s", exc)
+
+    return JSONResponse(
+        {"nodes": nodes},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 @router.post("/logout")
 async def logout(request: Request) -> RedirectResponse:
     """Выйти: удалить сессию в БД и cookie.
@@ -398,6 +424,7 @@ def _node(raw: dict[str, Any]) -> dict[str, Any]:
     tracked = bool(raw.get("isTrafficTrackingActive")) and limit > 0
 
     return {
+        "uuid": str(raw.get("uuid") or ""),
         "name": str(raw.get("name") or raw.get("address") or "нода"),
         "flag": country_flag(raw.get("countryCode")),
         "online": bool(raw.get("isConnected")),

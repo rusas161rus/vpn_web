@@ -122,16 +122,17 @@
       </thead>
       <tbody>
         {% for node in nodes %}
-        <tr>
+        <tr data-node="{{ node.uuid }}">
           <td>{{ node.flag }} {{ node.name }}</td>
           <td>
-            <span class="badge badge--{{ 'active' if node.online else 'expired' }}">
+            <span class="badge badge--{{ 'active' if node.online else 'expired' }}"
+                  data-field="status">
               {{ 'онлайн' if node.online else 'офлайн' }}
             </span>
           </td>
-          <td>{{ node.users }}</td>
-          <td>{{ node.speed }}</td>
-          <td>{{ node.traffic }}</td>
+          <td data-field="users">{{ node.users }}</td>
+          <td data-field="speed">{{ node.speed }}</td>
+          <td data-field="traffic">{{ node.traffic }}</td>
         </tr>
         {% endfor %}
       </tbody>
@@ -220,4 +221,8 @@
     <div class="facts__row"><dt>Сессия до</dt><dd>{{ session_expires_at }}</dd></div>
   </dl>
 </section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', path='cabinet.js') }}?v={{ asset_version }}" defer></script>
 {% endblock %}

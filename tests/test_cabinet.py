@@ -32,6 +32,7 @@ DEVICE = {
 }
 
 NODE = {
+    "uuid": "11111111-2222-3333-4444-555555555555",
     "name": "Амстердам",
     "countryCode": "NL",
     "isConnected": True,
@@ -194,3 +195,29 @@ def test_cabinet_traffic_newest_first() -> None:
     marker = 'traffic__day">'
     start = page.text.index(marker) + len(marker)
     assert page.text[start : start + 5] == today.strftime("%d.%m")
+
+
+def test_cabinet_nodes_json() -> None:
+    with cabinet_client(FakePanel()) as client:
+        response = client.get("/cabinet/nodes.json")
+
+    assert response.status_code == 200
+    node = response.json()["nodes"][0]
+    assert node["speed"] == "16.0 Мбит/с"
+    assert node["traffic"] == "5.00 ГБ / 20.00 ГБ"
+    assert node["uuid"] == NODE["uuid"]
+
+
+def test_cabinet_nodes_json_requires_login(client: TestClient) -> None:
+    response = client.get("/cabinet/nodes.json")
+
+    assert response.status_code == 401
+
+
+def test_cabinet_has_live_nodes_markup() -> None:
+    with cabinet_client(FakePanel()) as client:
+        page = client.get("/cabinet")
+
+    assert f'data-node="{NODE["uuid"]}"' in page.text
+    assert 'data-field="speed"' in page.text
+    assert "cabinet.js" in page.text
