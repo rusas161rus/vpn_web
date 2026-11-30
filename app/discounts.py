@@ -10,14 +10,12 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
+from app import loyalty
 from app.db import Database
 
 
-async def active(db: Database, telegram_id: int) -> dict[str, Any] | None:
-    """Самая выгодная действующая скидка пользователя или None.
-
-    Если действующих несколько, отдаём с максимальным процентом.
-    """
+async def _manual_active(db: Database, telegram_id: int) -> dict[str, Any] | None:
+    """Ручная скидка из админки (не реферальная)."""
 
     row = await db.fetchrow(
         """
@@ -32,6 +30,31 @@ async def active(db: Database, telegram_id: int) -> dict[str, Any] | None:
         telegram_id,
     )
     return dict(row) if row is not None else None
+
+
+async def active(db: Database, telegram_id: int) -> dict[str, Any] | None:
+    """Самая выгодная действующая скидка пользователя или None.
+
+    Две независимые программы: ручная скидка из админки и реферальная
+    (процент за приглашённого). Клиенту показываем ту, что больше;
+    складывать их означало бы дарить больше, чем задумано.
+    """
+
+    manual = await _manual_active(db, telegram_id)
+    referral = await loyalty.discount(db, telegram_id)
+
+    if referral is not None and (
+        manual is None or referral["percent"] > int(manual["percent"])
+    ):
+        return {
+            "id": None,
+            "percent": referral["percent"],
+            "source": "loyalty",
+            "reason": f"Приглашено человек: {referral['referrals']}",
+            "expires_at": None,
+        }
+
+    return manual
 
 
 async def history(

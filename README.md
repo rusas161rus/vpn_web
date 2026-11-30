@@ -19,12 +19,16 @@ Nginx Proxy Manager (TLS и домен на нём, в compose его нет).
 | [app/api.py](app/api.py) | Формат ошибок API и проверка Bearer-токена бота |
 | [app/security.py](app/security.py) | Токены, sha256, имя cookie CSRF |
 | [app/ratelimit.py](app/ratelimit.py) | Ограничитель попыток входа |
-| [app/discounts.py](app/discounts.py) | Действующая скидка, выдача, отметка использования |
+| [app/discounts.py](app/discounts.py) | Действующая скидка: ручная или реферальная (берём большую) |
+| [app/loyalty.py](app/loyalty.py) | Приглашённые, процент за человека, итоговая цена |
+| [app/cash.py](app/cash.py) | Касса: операции, остаток, хостинги и оплата |
 | [app/remnawave.py](app/remnawave.py) | Read-only клиент панели: подписки, устройства, ноды |
 | [app/cache.py](app/cache.py) | TTL-кэш ответов панели (60 секунд) |
 | [app/botconfig.py](app/botconfig.py) | Флаги бота и последний пульс |
 | [app/botapi.py](app/botapi.py) | `/api/v1/discounts`, `/bot/config`, `/bot/heartbeat` |
 | [app/admin.py](app/admin.py) | Админка: скидки, флаги, пульс, журнал |
+| [app/admin_loyalty.py](app/admin_loyalty.py) | Лояльность: параметры и приглашённые |
+| [app/admin_cash.py](app/admin_cash.py) | Касса: операции и хостинги |
 | [app/audit.py](app/audit.py) | Журнал действий администраторов |
 | [app/web.py](app/web.py) | Страницы: `/login`, `/cabinet`, `/logout` |
 | [app/formatting.py](app/formatting.py) | UTC ↔ местное время, ISO 8601 |
@@ -61,9 +65,15 @@ Nginx Proxy Manager (TLS и домен на нём, в compose его нет).
 ## Админка
 
 `/admin` доступна только Telegram ID из `ADMIN_TELEGRAM_IDS`; отдельного
-пароля нет — вход тот же, через бота. Внутри: счётчики, флаги бота,
-последний пульс, журнал действий, выдача и погашение скидок.
-Формы защищены CSRF-токеном (двойная отправка: cookie + скрытое поле).
+пароля нет — вход тот же, через бота. Разделы: сводка и флаги бота,
+`/admin/discounts` — ручные скидки, `/admin/loyalty` — приглашённые
+(скидка = процент × человек, процент настраивается), `/admin/cash` —
+касса и хостинги. Формы защищены CSRF-токеном (двойная отправка:
+cookie + скрытое поле), все действия пишутся в `admin_audit`.
+
+Две программы скидок не складываются: клиенту достаётся большая из
+ручной и реферальной. Иначе 15% из админки и 80% за друзей превратились
+бы в 95%, чего никто не планировал.
 
 ## Локальный запуск
 
@@ -119,3 +129,4 @@ forward на IP сервера (или `host.docker.internal`), порт `8000`.
 4. **Кабинет** — подписка, устройства, сервера из Remnawave. *Готово*;
    трафик по дням — следующий шаг.
 5. **Админка** — касса, хостинги, админы, онлайн-пользователи, мониторинг.
+

@@ -1,0 +1,197 @@
+{% extends "base.html" %}
+
+{% block title %}Касса — {{ app_name }}{% endblock %}
+{% block page_class %}page-wide{% endblock %}
+
+{% block content %}
+{% include "_nav.html" %}
+
+<section class="card card-wide">
+  <h1 class="cabinet__hello">Касса</h1>
+  <p class="muted">{{ display_name }}</p>
+
+  {% if flash %}<p class="flash">{{ flash }}</p>{% endif %}
+  {% if error %}<p class="flash flash--error">{{ error }}</p>{% endif %}
+
+  <div class="grid">
+    <div class="stat">
+      <span class="stat__value">{{ totals.balance }}</span>
+      <span class="stat__label">остаток</span>
+    </div>
+    <div class="stat">
+      <span class="stat__value">{{ totals.income }}</span>
+      <span class="stat__label">доходов всего</span>
+    </div>
+    <div class="stat">
+      <span class="stat__value">{{ totals.expense }}</span>
+      <span class="stat__label">расходов всего</span>
+    </div>
+    <div class="stat">
+      <span class="stat__value">{{ totals.income_month }}</span>
+      <span class="stat__label">доход за месяц</span>
+    </div>
+    <div class="stat">
+      <span class="stat__value">{{ totals.expense_month }}</span>
+      <span class="stat__label">расход за месяц</span>
+    </div>
+  </div>
+
+  <h2 class="section-title">Новая операция</h2>
+  <div class="panel">
+    <form class="form" method="post" action="/admin/cash">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <div class="form__grid">
+        <label class="field">
+          <span>Тип</span>
+          <select class="input" name="kind">
+            {% for value, label in kinds.items() %}
+            <option value="{{ value }}" {% if form.kind == value %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label class="field">
+          <span>Дата</span>
+          <input class="input" type="date" name="occurred_on" value="{{ form.occurred_on }}">
+        </label>
+        <label class="field">
+          <span>Сумма</span>
+          <input class="input" name="amount" inputmode="decimal" required
+                 value="{{ form.amount }}" placeholder="1500">
+        </label>
+        <label class="field">
+          <span>Категория</span>
+          <select class="input" name="category">
+            <option value="">— не указана —</option>
+            {% for item in categories %}
+            <option value="{{ item }}" {% if form.category == item %}selected{% endif %}>{{ item }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label class="field field--wide">
+          <span>Источник (хостинг, локация)</span>
+          <input class="input" name="source" maxlength="100"
+                 value="{{ form.source }}" placeholder="hip.hosting, Франция">
+        </label>
+        <label class="field field--wide">
+          <span>Примечание</span>
+          <input class="input" name="note" maxlength="200" value="{{ form.note }}">
+        </label>
+      </div>
+      <div class="form__actions">
+        <button class="btn btn-primary btn-small" type="submit">Добавить</button>
+      </div>
+    </form>
+  </div>
+
+  <h2 class="section-title">Операции</h2>
+  {% if operations %}
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Дата</th><th>Тип</th><th>Сумма</th><th>Категория</th>
+          <th>Источник</th><th>Примечание</th><th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in operations %}
+        <tr>
+          <td>{{ row.occurred_on }}</td>
+          <td>
+            <span class="badge badge--{{ 'active' if row.kind == 'income' else 'expired' }}">
+              {{ row.kind_label }}
+            </span>
+          </td>
+          <td>{{ row.amount }}</td>
+          <td>{{ row.category }}</td>
+          <td>{{ row.source }}</td>
+          <td class="wrap">{{ row.note }}</td>
+          <td class="table__actions">
+            <form method="post" action="/admin/cash/{{ row.id }}/delete">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <button class="btn btn-danger btn-small" type="submit">Удалить</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="muted">Операций пока нет.</p>
+  {% endif %}
+
+  <h2 class="section-title">Хостинги</h2>
+  <p class="muted small">
+    В месяц: <strong>{{ monthly_total }}</strong> · в год: <strong>{{ yearly_total }}</strong>
+  </p>
+
+  <div class="panel">
+    <form class="form" method="post" action="/admin/cash/hostings">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <div class="form__grid">
+        <label class="field">
+          <span>Название</span>
+          <input class="input" name="name" required maxlength="100" placeholder="firstvds.ru">
+        </label>
+        <label class="field">
+          <span>Локация</span>
+          <input class="input" name="location" maxlength="100" placeholder="Москва">
+        </label>
+        <label class="field">
+          <span>Цена в месяц</span>
+          <input class="input" name="price_month" inputmode="decimal" required placeholder="999">
+        </label>
+        <label class="field">
+          <span>Оплачен до</span>
+          <input class="input" type="date" name="paid_until">
+        </label>
+      </div>
+      <div class="form__actions">
+        <button class="btn btn-primary btn-small" type="submit">Добавить хостинг</button>
+      </div>
+    </form>
+  </div>
+
+  {% if hostings %}
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Хостинг</th><th>Локация</th><th>В месяц</th><th>В год</th>
+          <th>Оплачен до</th><th>Статус</th><th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in hostings %}
+        <tr>
+          <td>{{ row.name }}</td>
+          <td>{{ row.location }}</td>
+          <td>{{ row.price_month }}</td>
+          <td>{{ row.price_year }}</td>
+          <td>{{ row.paid_until }}</td>
+          <td>
+            <span class="badge badge--{{ 'active' if row.status == 'оплачен' else 'expired' }}">
+              {{ row.status }}
+            </span>
+          </td>
+          <td class="table__actions">
+            <form method="post" action="/admin/cash/hostings/{{ row.id }}/pay">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <button class="btn btn-ghost btn-small" type="submit">Оплатить</button>
+            </form>
+            <form method="post" action="/admin/cash/hostings/{{ row.id }}/delete">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <button class="btn btn-danger btn-small" type="submit">Удалить</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="muted">Хостинги не добавлены.</p>
+  {% endif %}
+</section>
+{% endblock %}

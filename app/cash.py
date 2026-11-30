@@ -1,0 +1,205 @@
+"""Касса: доходы, расходы, остаток и хостинги с оплатой.
+
+Остаток не хранится отдельным полем: он всегда считается как
+сумма доходов минус сумма расходов. Так не бывает «расхождений»
+между балансом и историей операций.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+from typing import Any
+
+from app.db import Database
+
+KIND_INCOME = "income"
+KIND_EXPENSE = "expense"
+KINDS = {KIND_INCOME: "Доход", KIND_EXPENSE: "Расход"}
+
+CATEGORIES = (
+    "покупка подписки",
+    "пожертвование",
+    "проценты на остаток",
+    "пополнение хостинга",
+    "прочее",
+)
+
+
+async def add_transaction(
+    db: Database,
+    *,
+    kind: str,
+    occurred_on: date,
+    amount: Decimal,
+    category: str | None,
+    source: str | None,
+    note: str | None,
+    admin_telegram_id: int,
+) -> dict[str, Any]:
+    """Записать приход или расход."""
+
+    row = await db.fetchrow(
+        """
+        INSERT INTO cash_transactions (
+            kind, occurred_on, amount, category, source, note, created_by
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        RETURNING id, kind, occurred_on, amount, category, source, note, created_at
+        """,
+        kind,
+        occurred_on,
+        amount,
+        category,
+        source,
+        note,
+        admin_telegram_id,
+    )
+    if row is None:
+        raise RuntimeError("Операция не записана")
+    return dict(row)
+
+
+async def delete_transaction(db: Database, transaction_id: int) -> bool:
+    """Удалить операцию (например, ошибочную)."""
+
+    deleted = await db.fetchval(
+        "DELETE FROM cash_transactions WHERE id = $1 RETURNING TRUE",
+        transaction_id,
+    )
+    return bool(deleted)
+
+
+async def transactions(db: Database, limit: int = 100) -> list[dict[str, Any]]:
+    """Последние операции."""
+
+    rows = await db.fetch(
+        """
+        SELECT id, kind, occurred_on, amount, category, source, note, created_at
+          FROM cash_transactions
+         ORDER BY occurred_on DESC, id DESC
+         LIMIT $1
+        """,
+        limit,
+    )
+    return [dict(row) for row in rows]
+
+
+async def totals(db: Database) -> dict[str, Decimal]:
+    """Итоги: за всё время, за текущий месяц и остаток."""
+
+    row = await db.fetchrow(
+        """
+        SELECT coalesce(sum(amount) FILTER (WHERE kind = 'income'), 0) AS income,
+               coalesce(sum(amount) FILTER (WHERE kind = 'expense'), 0) AS expense,
+               coalesce(sum(amount) FILTER (
+                   WHERE kind = 'income'
+                     AND occurred_on >= date_trunc('month', current_date)
+               ), 0) AS income_month,
+               coalesce(sum(amount) FILTER (
+                   WHERE kind = 'expense'
+                     AND occurred_on >= date_trunc('month', current_date)
+               ), 0) AS expense_month
+          FROM cash_transactions
+        """
+    )
+
+    income = Decimal(str(row["income"])) if row else Decimal("0")
+    expense = Decimal(str(row["expense"])) if row else Decimal("0")
+    return {
+        "income": income,
+        "expense": expense,
+        "balance": income - expense,
+        "income_month": Decimal(str(row["income_month"])) if row else Decimal("0"),
+        "expense_month": Decimal(str(row["expense_month"])) if row else Decimal("0"),
+    }
+
+
+async def hostings(db: Database) -> list[dict[str, Any]]:
+    """Все хостинги: сначала активные, потом по имени."""
+
+    rows = await db.fetch(
+        """
+        SELECT id, name, location, price_month, paid_until, active, note
+          FROM hostings
+         ORDER BY active DESC, name
+        """
+    )
+    return [dict(row) for row in rows]
+
+
+async def add_hosting(
+    db: Database,
+    *,
+    name: str,
+    location: str | None,
+    price_month: Decimal,
+    paid_until: date | None,
+    admin_telegram_id: int,
+) -> dict[str, Any]:
+    """Добавить хостинг с ценой за месяц."""
+
+    row = await db.fetchrow(
+        """
+        INSERT INTO hostings (name, location, price_month, paid_until)
+        VALUES ($1, $2, $3, $4)
+        RETURNING id, name, location, price_month, paid_until, active
+        """,
+        name,
+        location,
+        price_month,
+        paid_until,
+    )
+    if row is None:
+        raise RuntimeError("Хостинг не добавлен")
+    return dict(row)
+
+
+async def delete_hosting(db: Database, hosting_id: int) -> bool:
+    """Удалить хостинг из учёта (история платежей остаётся в кассе)."""
+
+    deleted = await db.fetchval(
+        "DELETE FROM hostings WHERE id = $1 RETURNING TRUE",
+        hosting_id,
+    )
+    return bool(deleted)
+
+
+async def pay_hosting(db: Database, hosting_id: int, admin_telegram_id: int) -> bool:
+    """Отметить оплату: расход в кассу и «оплачен до» +1 месяц."""
+
+    row = await db.fetchrow(
+        """
+        SELECT id, name, price_month, paid_until
+          FROM hostings
+         WHERE id = $1
+        """,
+        hosting_id,
+    )
+    if row is None:
+        return False
+
+    await db.execute(
+        """
+        UPDATE hostings
+           SET paid_until = greatest(
+                   coalesce(paid_until, current_date),
+                   current_date
+               ) + interval '1 month'
+         WHERE id = $1
+        """,
+        hosting_id,
+    )
+    await db.execute(
+        """
+        INSERT INTO cash_transactions (
+            kind, occurred_on, amount, category, source, note, created_by
+        )
+        VALUES ('expense', current_date, $1, 'пополнение хостинга', $2, $3, $4)
+        """,
+        row["price_month"],
+        row["name"],
+        f"Оплата хостинга {row['name']}",
+        admin_telegram_id,
+    )
+    return True

@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
 from zoneinfo import ZoneInfo
 
 
@@ -101,3 +102,17 @@ def country_flag(code: str | None) -> str:
     return chr(0x1F1E6 - ord("A") + ord(text[0])) + chr(
         0x1F1E6 - ord("A") + ord(text[1])
     )
+
+
+def money(value: object) -> str:
+    """Decimal/число → «1 500 ₽»; нули после точки убираем."""
+
+    try:
+        amount = Decimal(str(value)).quantize(Decimal("0.01"))
+    except (InvalidOperation, TypeError, ValueError):
+        return "0 ₽"
+
+    text = f"{amount:,.2f}".replace(",", " ")
+    if text.endswith(".00"):
+        text = text[:-3]
+    return f"{text} ₽"

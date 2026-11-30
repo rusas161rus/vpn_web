@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -47,6 +48,15 @@ class FakeDatabase:
         self.heartbeats: list[dict[str, Any]] = []
         self.audit: list[dict[str, Any]] = []
         self.next_audit_id = 1
+
+        # Лояльность: приглашённые и параметры программы
+        self.loyalty: dict[str, Any] = {
+            "percent_per_referral": 10,
+            "base_price": Decimal("1500.00"),
+            "updated_at": None,
+        }
+        self.referrals: list[dict[str, Any]] = []
+        self.next_referral_id = 1
 
     async def start(self) -> None:
         self.started = True
@@ -164,6 +174,10 @@ class FakeDatabase:
             return self._stats()
         if "FROM bot_config" in sql:
             return self.bot_config
+        if "FROM loyalty_settings" in sql:
+            return self.loyalty
+        if "INSERT INTO referrals" in sql:
+            return self._add_referral(*args)
         if "INSERT INTO discounts" in sql:
             return self._create_discount(*args)
         if "FROM discounts" in sql and "ORDER BY percent DESC" in sql:
@@ -176,6 +190,10 @@ class FakeDatabase:
     async def fetch(self, query: str, *args: Any) -> list[dict[str, Any]]:
         sql = _flat(query)
 
+        if "FROM referrals" in sql and "GROUP BY" in sql:
+            return self._referral_summary(int(args[0]))
+        if "FROM referrals" in sql:
+            return list(reversed(self.referrals))[: int(args[0])]
         if "FROM discounts" in sql and "telegram_id = $2" in sql:
             return _discount_page(
                 self.discounts, limit=int(args[0]), telegram_id=args[1]
@@ -195,6 +213,10 @@ class FakeDatabase:
     async def fetchval(self, query: str, *args: Any) -> Any:
         sql = _flat(query)
 
+        if "count(*) FROM referrals" in sql:
+            return self._referral_count(int(args[0]))
+        if "DELETE FROM referrals" in sql:
+            return _delete(self.referrals, int(args[0]))
         if "UPDATE discounts" in sql:
             return _mark_used(self.discounts, int(args[0]))
         if "DELETE FROM discounts" in sql:
@@ -235,6 +257,14 @@ class FakeDatabase:
             }
             return "UPDATE 1"
 
+        if "UPDATE loyalty_settings" in sql:
+            self.loyalty = {
+                "percent_per_referral": int(args[0]),
+                "base_price": Decimal(str(args[1])),
+                "updated_at": datetime.now(UTC),
+            }
+            return "UPDATE 1"
+
         raise AssertionError(f"FakeDatabase.execute: неизвестный SQL: {sql[:100]}")
 
     # --- Внутренние помощники заглушки ---
@@ -255,6 +285,62 @@ class FakeDatabase:
             "active_discounts": active,
             "sessions": sessions,
         }
+
+    def _add_referral(
+        self,
+        referrer_telegram_id: int,
+        invited_telegram_id: int | None,
+        invited_name: str | None,
+        created_by: int,
+    ) -> dict[str, Any]:
+        row = {
+            "id": self.next_referral_id,
+            "referrer_telegram_id": int(referrer_telegram_id),
+            "invited_telegram_id": invited_telegram_id,
+            "invited_name": invited_name,
+            "created_at": datetime.now(UTC),
+            "created_by": created_by,
+        }
+        self.next_referral_id += 1
+        self.referrals.append(row)
+        return row
+
+    def _referral_count(self, telegram_id: int) -> int:
+        return sum(
+            1 for row in self.referrals if row["referrer_telegram_id"] == telegram_id
+        )
+
+    def _referral_summary(self, limit: int) -> list[dict[str, Any]]:
+        grouped: dict[int, dict[str, Any]] = {}
+        for row in self.referrals:
+            item = grouped.setdefault(
+                row["referrer_telegram_id"],
+                {
+                    "referrer_telegram_id": row["referrer_telegram_id"],
+                    "people": 0,
+                    "last_at": row["created_at"],
+                },
+            )
+            item["people"] += 1
+            item["last_at"] = max(item["last_at"], row["created_at"])
+
+        rows = sorted(grouped.values(), key=lambda item: item["people"], reverse=True)
+        for row in rows:
+            account = self.users.get(row["referrer_telegram_id"]) or {}
+            row["username"] = account.get("username")
+        return rows[:limit]
+
+    def add_referral(
+        self,
+        referrer_telegram_id: int,
+        *,
+        count: int = 1,
+        invited_name: str = "друг",
+    ) -> None:
+        """Помощник тестов: сразу добавить N приглашённых."""
+
+        for _ in range(count):
+            self._add_referral(referrer_telegram_id, None, invited_name, 0)
 
     def _create_discount(
         self,
