@@ -7,9 +7,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
 import uvicorn
@@ -18,6 +19,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
+from app import traffic
 from app.admin import router as admin_router
 from app.admin_cash import router as admin_cash_router
 from app.auth import router as auth_router
@@ -99,6 +101,24 @@ async def csrf_token(
     return response
 
 
+async def traffic_loop(
+    db: Database,
+    panel: RemnawaveClient,
+    settings: Settings,
+) -> None:
+    """Раз в час снимать счётчик трафика — иначе история по дням не появится."""
+
+    await asyncio.sleep(60)
+    while True:
+        try:
+            result = await traffic.sample(db, panel, settings.display_timezone)
+            if result["updated"]:
+                logger.info("Трафик: обновлено подписок %s", result["updated"])
+        except Exception:
+            logger.exception("Снимок трафика не удался")
+        await asyncio.sleep(settings.traffic_sample_interval_seconds)
+
+
 def create_app(
     settings: Settings | None = None,
     database: Database | None = None,
@@ -119,9 +139,18 @@ def create_app(
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         await db.start()
         logger.info("Приложение запущено: %s", settings.web_base_url)
+
+        sampler: asyncio.Task[None] | None = None
+        if panel.enabled:
+            sampler = asyncio.create_task(traffic_loop(db, panel, settings))
+
         try:
             yield
         finally:
+            if sampler is not None:
+                sampler.cancel()
+                with suppress(asyncio.CancelledError):
+                    await sampler
             await panel.close()
             await db.close()
 

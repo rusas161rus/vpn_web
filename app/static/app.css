@@ -738,3 +738,35 @@ code {
 .devices__name {
   font-weight: 550;
 }
+
+/* --- Трафик по дням --- */
+
+.traffic {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.traffic__row {
+  display: grid;
+  grid-template-columns: 48px 1fr 92px;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.traffic__day {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.traffic__bar {
+  width: 100%;
+}
+
+.traffic__value {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}

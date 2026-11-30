@@ -66,12 +66,15 @@ class FakePanel:
 
 
 @contextmanager
-def cabinet_client(panel: FakePanel | None = None) -> Iterator[TestClient]:
+def cabinet_client(
+    panel: FakePanel | None = None,
+    db: FakeDatabase | None = None,
+) -> Iterator[TestClient]:
     """Приложение с заглушкой БД и (опционально) заглушкой панели."""
 
     app = create_app(  # type: ignore[arg-type]
         make_settings(),
-        database=FakeDatabase(),
+        database=db or FakeDatabase(),
         remnawave=panel,
     )
     with TestClient(app) as client:
@@ -115,3 +118,20 @@ def test_cabinet_without_panel_shows_setup_hint() -> None:
         page = client.get("/cabinet")
 
     assert "не настроена" in page.text
+
+
+def test_cabinet_shows_daily_traffic() -> None:
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    db = FakeDatabase()
+    today = datetime.now(ZoneInfo("Europe/Moscow")).date()
+    db.traffic_daily.append(
+        {"remnawave_user_id": 7, "day": today, "bytes": 2 * 1024**3}
+    )
+
+    with cabinet_client(FakePanel(), db) as client:
+        page = client.get("/cabinet")
+
+    assert "Трафик по дням" in page.text
+    assert "2.00 ГБ" in page.text

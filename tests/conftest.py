@@ -58,6 +58,10 @@ class FakeDatabase:
         self.referrals: list[dict[str, Any]] = []
         self.next_referral_id = 1
 
+        # Трафик по дням: состояние счётчика и дневные приросты
+        self.traffic_state: dict[int, int] = {}
+        self.traffic_daily: list[dict[str, Any]] = []
+
     async def start(self) -> None:
         self.started = True
 
@@ -194,6 +198,13 @@ class FakeDatabase:
             return self._referral_summary(int(args[0]))
         if "FROM referrals" in sql:
             return list(reversed(self.referrals))[: int(args[0])]
+        if "FROM traffic_daily" in sql:
+            return self._traffic_points(set(args[0]), args[1])
+        if "FROM traffic_state" in sql:
+            return [
+                {"remnawave_user_id": user_id, "last_used_bytes": used}
+                for user_id, used in self.traffic_state.items()
+            ]
         if "FROM discounts" in sql and "telegram_id = $2" in sql:
             return _discount_page(
                 self.discounts, limit=int(args[0]), telegram_id=args[1]
@@ -257,6 +268,21 @@ class FakeDatabase:
             }
             return "UPDATE 1"
 
+        if "INSERT INTO traffic_state" in sql or "UPDATE traffic_state" in sql:
+            self.traffic_state[int(args[0])] = int(args[1])
+            return "INSERT 0 1"
+
+        if "INSERT INTO traffic_daily" in sql:
+            user_id, day, delta = int(args[0]), args[1], int(args[2])
+            for row in self.traffic_daily:
+                if row["remnawave_user_id"] == user_id and row["day"] == day:
+                    row["bytes"] += delta
+                    return "UPDATE 1"
+            self.traffic_daily.append(
+                {"remnawave_user_id": user_id, "day": day, "bytes": delta}
+            )
+            return "INSERT 0 1"
+
         if "UPDATE loyalty_settings" in sql:
             self.loyalty = {
                 "percent_per_referral": int(args[0]),
@@ -304,6 +330,17 @@ class FakeDatabase:
         self.next_referral_id += 1
         self.referrals.append(row)
         return row
+
+    def _traffic_points(
+        self,
+        user_ids: set[int],
+        start: Any,
+    ) -> list[dict[str, Any]]:
+        totals: dict[Any, int] = {}
+        for row in self.traffic_daily:
+            if row["remnawave_user_id"] in user_ids and row["day"] >= start:
+                totals[row["day"]] = totals.get(row["day"], 0) + int(row["bytes"])
+        return [{"day": day, "bytes": value} for day, value in sorted(totals.items())]
 
     def _referral_count(self, telegram_id: int) -> int:
         return sum(

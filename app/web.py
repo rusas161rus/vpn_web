@@ -14,7 +14,7 @@ from typing import Any
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from app import discounts
+from app import discounts, traffic
 from app.auth import COOKIE_SESSION, current_user, display_name
 from app.formatting import (
     country_flag,
@@ -91,6 +91,29 @@ async def cabinet_page(request: Request) -> HTMLResponse | RedirectResponse:
             logger.warning("Remnawave недоступен: %s", exc)
             panel_error = True
 
+    traffic_rows: list[dict[str, Any]] = []
+    traffic_total = 0
+    if subscriptions:
+        points = await traffic.series(
+            db,
+            [item["id"] for item in subscriptions],
+            settings.traffic_days,
+            timezone,
+        )
+        peak = max((point["bytes"] for point in points), default=0)
+        traffic_rows = [
+            {
+                "date": point["day"].strftime("%d.%m"),
+                "bytes": point["bytes"],
+                "human": human_bytes(point["bytes"]),
+            }
+            for point in points
+        ]
+        traffic_total = sum(point["bytes"] for point in points)
+        traffic_max = peak or 1
+    else:
+        traffic_max = 1
+
     active = await discounts.active(db, telegram_id)
     rows = await discounts.history(db, telegram_id)
 
@@ -110,6 +133,10 @@ async def cabinet_page(request: Request) -> HTMLResponse | RedirectResponse:
             "panel_error": panel_error,
             "subscriptions": subscriptions,
             "nodes": nodes,
+            "traffic_rows": traffic_rows,
+            "traffic_max": traffic_max,
+            "traffic_total": human_bytes(traffic_total),
+            "traffic_days": settings.traffic_days,
             "discount": _discount_card(active, timezone),
             "discount_history": [_discount_row(row, timezone) for row in rows],
         },

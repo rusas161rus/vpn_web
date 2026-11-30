@@ -78,6 +78,11 @@ class Settings(BaseSettings):
     remnawave_timeout_seconds: float = 15.0
     remnawave_cache_ttl_seconds: int = 60
 
+    # --- Трафик по дням (панель историю не отдаёт) ---
+    # Раз в час снимаем usedTrafficBytes и считаем прирост за день.
+    traffic_sample_interval_seconds: int = 3600
+    traffic_days: int = 14
+
     @property
     def admin_ids(self) -> set[int]:
         """ADMIN_TELEGRAM_IDS="111, 222" → {111, 222}."""

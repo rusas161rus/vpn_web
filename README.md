@@ -23,6 +23,7 @@ Nginx Proxy Manager (TLS и домен на нём, в compose его нет).
 | [app/loyalty.py](app/loyalty.py) | Приглашённые, процент за человека, итоговая цена |
 | [app/cash.py](app/cash.py) | Касса: операции, остаток, хостинги и оплата |
 | [app/remnawave.py](app/remnawave.py) | Read-only клиент панели: подписки, устройства, ноды |
+| [app/traffic.py](app/traffic.py) | Трафик по дням: часовые снимки счётчика и прирост |
 | [app/cache.py](app/cache.py) | TTL-кэш ответов панели (60 секунд) |
 | [app/botconfig.py](app/botconfig.py) | Флаги бота и последний пульс |
 | [app/botapi.py](app/botapi.py) | `/api/v1/discounts`, `/bot/config`, `/bot/heartbeat` |
@@ -36,6 +37,8 @@ Nginx Proxy Manager (TLS и домен на нём, в compose его нет).
 | [app/healthcheck.py](app/healthcheck.py) | Проба БД для HEALTHCHECK |
 | [app/migrations/0001_core.sql](app/migrations/0001_core.sql) | users, login_sessions, cabinet_sessions, bot_config, bot_heartbeat, admin_audit |
 | [app/migrations/0002_discounts.sql](app/migrations/0002_discounts.sql) | discounts |
+| [app/migrations/0003_loyalty_cash.sql](app/migrations/0003_loyalty_cash.sql) | referrals, loyalty_settings, cash_transactions, hostings |
+| [app/migrations/0004_traffic.sql](app/migrations/0004_traffic.sql) | traffic_state, traffic_daily |
 | [app/templates/login.html](app/templates/login.html) | Окно авторизации с логотипом |
 | [app/templates/cabinet.html](app/templates/cabinet.html) | Кабинет: скидка, история, сессия |
 | [app/templates/admin_dashboard.html](app/templates/admin_dashboard.html) | Сводка, флаги бота, пульс, журнал |
@@ -125,7 +128,6 @@ forward на IP сервера (или `host.docker.internal`), порт `8000`.
 1. **Каркас** — приложение, БД, миграции, `/healthz`, форма входа, Docker, CI. *Готово.*
 2. **Вход через Telegram** — deep link, `confirm` от бота, cookie-сессия. *Готово.*
 3. **Web API для бота** — скидки, флаги, пульс, админка. *Готово* (веб и бот).
-4. **Кабинет** — подписка, устройства, сервера из Remnawave. *Готово*;
-   трафик по дням — следующий шаг.
+4. **Кабинет** — подписка, устройства, сервера из Remnawave, трафик по дням. *Готово.*
 5. **Админка** — касса, хостинги, админы, онлайн-пользователи, мониторинг.
 

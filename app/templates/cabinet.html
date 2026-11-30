@@ -71,6 +71,28 @@
   </p>
   {% endif %}
 
+  {% if traffic_rows %}
+  <h2 class="section-title">Трафик по дням</h2>
+  <p class="muted small">
+    Всего за {{ traffic_days }} дней: <strong>{{ traffic_total }}</strong>.
+    Счётчик снимается раз в час, поэтому сегодняшний день ещё растёт.
+  </p>
+  <div class="traffic">
+    {% for row in traffic_rows %}
+    <div class="traffic__row">
+      <span class="traffic__day">{{ row.date }}</span>
+      <progress class="usage traffic__bar" max="{{ traffic_max }}" value="{{ row.bytes }}"></progress>
+      <span class="traffic__value">{{ row.human }}</span>
+    </div>
+    {% endfor %}
+  </div>
+  {% elif subscriptions %}
+  <div class="empty">
+    <h2>Трафик по дням копится</h2>
+    <p>Первый замер — в течение часа после запуска, дальше раз в час.</p>
+  </div>
+  {% endif %}
+
   {% if nodes %}
   <h2 class="section-title">Сервера</h2>
   <div class="table-wrap">
@@ -132,10 +154,5 @@
     <div class="facts__row"><dt>Сессия открыта</dt><dd>{{ session_started_at }}</dd></div>
     <div class="facts__row"><dt>Сессия до</dt><dd>{{ session_expires_at }}</dd></div>
   </dl>
-
-  <div class="empty">
-    <h2>Трафик по дням — следующий шаг</h2>
-    <p>Раз в час снимаем счётчик из панели и считаем расход за сутки.</p>
-  </div>
 </section>
 {% endblock %}
