@@ -22,18 +22,22 @@
     </footer>
 
     {% if not terms_accepted %}
-    <div class="consent" role="region" aria-label="Согласие с документами">
-      <p class="consent__text">
-        Мы используем файлы cookie и обрабатываем данные, необходимые для работы
-        личного кабинета. Продолжая пользоваться сайтом, вы принимаете
-        <a href="/terms">Лицензионное соглашение</a> и
-        <a href="/cookies">Соглашение о cookie</a>.
-      </p>
-      <form class="consent__form" method="post" action="/accept-terms">
-        <input type="hidden" name="csrf" value="{{ csrf }}">
-        <input type="hidden" name="next" value="{{ request.url.path }}">
-        <button class="btn btn-primary btn-small" type="submit">Принять</button>
-      </form>
+    <div class="consent-overlay" role="dialog" aria-modal="true"
+         aria-labelledby="consent-title">
+      <div class="consent">
+        <h2 class="consent__title" id="consent-title">Перед началом работы</h2>
+        <p class="consent__text">
+          Мы используем файлы cookie и обрабатываем данные, необходимые для
+          работы личного кабинета. Чтобы продолжить, примите
+          <a href="/terms">Лицензионное соглашение</a> и
+          <a href="/cookies">Соглашение о cookie</a>.
+        </p>
+        <form class="consent__form" method="post" action="/accept-terms">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="next" value="{{ request.url.path }}">
+          <button class="btn btn-primary" type="submit">Принять и продолжить</button>
+        </form>
+      </div>
     </div>
     {% endif %}
 

@@ -1,4 +1,4 @@
-﻿/* Единственный файл стилей: без сборки фронтенда и без inline-стилей
+/* Единственный файл стилей: без сборки фронтенда и без inline-стилей
    (inline запрещён политикой CSP из app/main.py). */
 
 :root {
@@ -962,32 +962,37 @@ textarea.input {
   color: var(--text);
 }
 
-.consent {
+.consent-overlay {
   position: fixed;
-  left: 16px;
-  right: 16px;
-  bottom: 16px;
-  z-index: 20;
+  inset: 0;
+  z-index: 100;
   display: flex;
-  gap: 16px;
   align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  max-width: 980px;
-  margin: 0 auto;
-  padding: 14px 18px;
+  justify-content: center;
+  padding: 24px;
+  overflow-y: auto;
+  background: rgba(4, 6, 16, 0.78);
+}
+
+.consent {
+  width: min(520px, 100%);
+  padding: 24px;
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: 16px;
   background: var(--card);
   box-shadow: var(--shadow);
 }
 
+.consent__title {
+  margin: 0 0 10px;
+  font-size: 20px;
+}
+
 .consent__text {
-  margin: 0;
-  max-width: 720px;
-  color: var(--muted);
-  font-size: 13px;
-  line-height: 1.55;
+  margin: 0 0 18px;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.6;
 }
 
 .consent__text a {
@@ -998,11 +1003,12 @@ textarea.input {
   margin: 0;
 }
 
-@media (max-width: 640px) {
-  .consent {
-    flex-direction: column;
-    align-items: flex-start;
-  }
+.consent__form .btn {
+  width: 100%;
+}
+
+body.has-consent {
+  overflow: hidden;
 }
 
 .legal {
@@ -1050,7 +1056,3 @@ textarea.input {
   color: var(--muted);
 }
 
-/* Баннер согласия перекрывает низ страницы — освобождаем место. */
-body.has-consent {
-  padding-bottom: 118px;
-}
