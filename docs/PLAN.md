@@ -35,6 +35,9 @@ NPM уже развёрнут на сервере, в compose кабинета �
 - **Трафик по дням** Remnawave не отдаёт историей: веб раз в час снимает
   `usedTrafficBytes` в `traffic_snapshots` и считает дельту за сутки.
   Сброс счётчика (перевыпуск) распознаётся по уменьшению значения.
+- **Вход через Telegram** — одноразовый токен в deep link, в базе только
+  его sha256; токен привязан к cookie браузера, поэтому чужая ссылка
+  не даёт сессию.
 
 ## 3. Шаги
 
@@ -48,16 +51,28 @@ NPM уже развёрнут на сервере, в compose кабинета �
 - CI: ruff, ruff format, mypy, pytest; образ в GHCR на `main`.
 - Локально: 16 тестов, mypy — чисто.
 
-### Шаг 2 — вход через Telegram
+### Шаг 2 — вход через Telegram ✅
+
+Сделано в вебе:
 
 1. `POST /api/v1/auth/telegram/start` — токен (32 hex), TTL 5 минут,
-   `deep_link`, привязка к browser-cookie.
-2. Страница `/login` показывает кнопку «Открыть Telegram».
-3. Бот получает `/start web_<token>` и вызывает
-   `POST /api/v1/auth/telegram/confirm` с Bearer.
-4. Браузер опрашивает `/auth/telegram/status`, получает HttpOnly-cookie.
-5. Изменения в боте: `modules/webapi.py`, обработчик `/start web_`, кнопка
-   «Открыть кабинет» при `WEB_APP_BASE_URL`.
+   `deep_link`, привязка к browser-cookie, лимит 10 запросов в минуту на IP.
+2. `GET /api/v1/auth/telegram/status` — `pending | confirmed | expired`;
+   при `confirmed` выдаёт HttpOnly-cookie сессии (токен одноразовый).
+3. `POST /api/v1/auth/telegram/confirm` — только с Bearer `WEB_API_TOKEN`.
+4. Страница `/login` с активной кнопкой и опросом статуса (`static/login.js`),
+   страница `/cabinet`, выход `POST /logout`.
+5. Cookie `HttpOnly`, `Secure`, `SameSite=Lax`; в базе только `sha256(token)`.
+
+Сделано в боте:
+
+6. `modules/webapi.py` — клиент: `confirm_web_login`, разбор `web_<token>`.
+7. Обработчик `/start web_<token>`: подтверждает вход и отвечает
+   «Вход подтверждён, вернитесь в браузер».
+
+Осталось из шага 2: кнопка «Открыть кабинет» в меню бота
+(`WEB_APP_BASE_URL`) — сделаем вместе с шагом 4, когда в кабинете будет
+что показывать.
 
 ### Шаг 3 — Web API для бота
 

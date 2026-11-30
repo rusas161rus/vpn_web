@@ -1,8 +1,4 @@
-"""Быстрые тесты: конфиг, миграции, страницы и healthz — без сети и БД.
-
-PostgreSQL подменяется заглушкой: тесты проверяют код приложения,
-а не сервер базы. SQL проверяется на сервере при первом запуске.
-"""
+"""Быстрые тесты каркаса: конфиг, миграции, страницы и healthz — без БД."""
 
 from __future__ import annotations
 
@@ -14,54 +10,7 @@ from fastapi.testclient import TestClient
 from app.config import Settings
 from app.db import MIGRATIONS_DIR, build_ssl
 from app.main import create_app
-
-
-class FakeDatabase:
-    """Заглушка вместо PostgreSQL: приложение поднимается без БД."""
-
-    def __init__(self, healthy: bool = True) -> None:
-        self.healthy = healthy
-        self.started = False
-        self.closed = False
-
-    async def start(self) -> None:
-        self.started = True
-
-    async def close(self) -> None:
-        self.closed = True
-
-    async def ping(self) -> bool:
-        return self.healthy
-
-
-def make_settings(**overrides: object) -> Settings:
-    """Настройки без чтения .env: всё важное передаётся явно."""
-
-    values: dict[str, object] = {
-        "db_password": "test-password-123",
-        "web_base_url": "http://testserver",
-        "_env_file": None,
-    }
-    values.update(overrides)
-    return Settings(**values)  # type: ignore[arg-type]
-
-
-@pytest.fixture
-def settings() -> Settings:
-    return make_settings()
-
-
-@pytest.fixture
-def fake_db() -> FakeDatabase:
-    return FakeDatabase()
-
-
-@pytest.fixture
-def client(settings: Settings, fake_db: FakeDatabase) -> TestClient:
-    app = create_app(settings, database=fake_db)  # type: ignore[arg-type]
-    with TestClient(app) as test_client:
-        yield test_client
-
+from conftest import FakeDatabase, make_settings
 
 # --- Конфигурация ---
 
@@ -134,20 +83,28 @@ def test_index_redirects_to_login(client: TestClient) -> None:
     assert response.headers["location"] == "/login"
 
 
-def test_login_page_has_logo_and_button(client: TestClient) -> None:
+def test_login_page_has_active_button(client: TestClient) -> None:
     response = client.get("/login")
     assert response.status_code == 200
     assert "Личный кабинет" in response.text
     assert "/static/logo.svg" in response.text
     assert "Войти через Telegram" in response.text
-    # До шага 2 кнопка выключена: вход ещё не подключён.
-    assert "disabled" in response.text
+    # Кнопка активна: шаг 2 подключил вход.
+    assert "data-login-button" in response.text
+    assert "disabled" not in response.text
+    assert "/static/login.js" in response.text
 
 
 def test_static_logo_is_served(client: TestClient) -> None:
     response = client.get("/static/logo.svg")
     assert response.status_code == 200
     assert "svg" in response.headers["content-type"]
+
+
+def test_login_script_is_served(client: TestClient) -> None:
+    response = client.get("/static/login.js")
+    assert response.status_code == 200
+    assert "javascript" in response.headers["content-type"]
 
 
 def test_docs_are_disabled_by_default(client: TestClient) -> None:
@@ -172,7 +129,10 @@ def test_healthz_reports_ok(client: TestClient) -> None:
 
 
 def test_healthz_reports_down(settings: Settings) -> None:
-    app = create_app(settings, database=FakeDatabase(healthy=False))  # type: ignore[arg-type]
+    app = create_app(  # type: ignore[arg-type]
+        settings,
+        database=FakeDatabase(healthy=False),
+    )
     with TestClient(app) as client:
         response = client.get("/healthz")
     assert response.status_code == 503

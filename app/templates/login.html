@@ -4,19 +4,31 @@
 {% block page_class %}page-centered{% endblock %}
 
 {% block content %}
-<section class="card login">
+<section class="card login" data-login>
   <img class="login__logo" src="{{ url_for('static', path='logo.svg') }}"
        width="72" height="72" alt="Логотип {{ app_name }}">
   <h1 class="login__title">Личный кабинет</h1>
   <p class="login__lead">Подписка, устройства и трафик — в одном месте.</p>
 
   {% if login_ready %}
-  <a class="btn btn-primary" href="/auth/telegram/start">Войти через Telegram</a>
+  <button class="btn btn-primary" type="button" data-login-button>
+    Войти через Telegram
+  </button>
+  <a class="btn btn-ghost" href="#" data-login-link hidden
+     target="_blank" rel="noopener">Открыть Telegram вручную</a>
+  <p class="login__status" data-login-status hidden role="status" aria-live="polite"></p>
+  <p class="login__hint">Пароль не нужен: вход подтверждает наш бот в Telegram.</p>
   {% else %}
-  <button class="btn btn-primary" type="button" disabled>Войти через Telegram</button>
-  <p class="login__hint">
-    Вход подключается на шаге 2: бот подтвердит deep link и вернёт вас в браузер.
-  </p>
+  <div class="alert" role="note">
+    Вход ещё не настроен: заполните <code>BOT_USERNAME</code> в <code>.env</code>
+    и перезапустите контейнер.
+  </div>
   {% endif %}
 </section>
+{% endblock %}
+
+{% block scripts %}
+{% if login_ready %}
+<script src="{{ url_for('static', path='login.js') }}" defer></script>
+{% endif %}
 {% endblock %}

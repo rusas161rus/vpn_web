@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+
+{% block title %}Кабинет — {{ app_name }}{% endblock %}
+{% block page_class %}page-wide{% endblock %}
+
+{% block content %}
+<header class="topbar">
+  <div class="topbar__brand">
+    <img src="{{ url_for('static', path='logo.svg') }}" width="36" height="36" alt="">
+    <span>{{ app_name }}</span>
+  </div>
+  <form method="post" action="/logout">
+    <button class="btn btn-ghost btn-small" type="submit">Выйти</button>
+  </form>
+</header>
+
+<section class="card card-wide">
+  <h1 class="cabinet__hello">{{ display_name }}</h1>
+  <p class="muted">Telegram ID <code>{{ telegram_id }}</code></p>
+
+  <dl class="facts">
+    <div class="facts__row"><dt>В кабинете с</dt><dd>{{ first_seen_at }}</dd></div>
+    <div class="facts__row"><dt>Последняя активность</dt><dd>{{ last_seen_at }}</dd></div>
+    <div class="facts__row"><dt>Сессия открыта</dt><dd>{{ session_started_at }}</dd></div>
+    <div class="facts__row"><dt>Сессия до</dt><dd>{{ session_expires_at }}</dd></div>
+  </dl>
+
+  <div class="empty">
+    <h2>Разделы появятся дальше</h2>
+    <p>Подписка, устройства и трафик подтянутся из Remnawave на шаге 4.</p>
+  </div>
+</section>
+{% endblock %}

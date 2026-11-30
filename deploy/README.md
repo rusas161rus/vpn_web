@@ -132,3 +132,41 @@ docker compose exec web python -m app.healthcheck
 docker volume inspect vpn-web-pgdata
 docker network ls    # если NPM и кабинет нужно свести в одну сеть
 ```
+
+## 8. Вход в кабинет: что прописать в боте
+
+Веб и бот должны знать друг друга. На сервере B (кабинет) в `.env`:
+
+```dotenv
+BOT_USERNAME=my_vpn_bot          # без @
+WEB_API_TOKEN=<случайные 32 байта>
+```
+
+На сервере A (бот) в `.env` — те же токен и адрес кабинета:
+
+```dotenv
+WEB_API_URL=https://cabinet.example.com
+WEB_API_TOKEN=<тот же токен>
+```
+
+Затем `docker compose pull && docker compose up -d` в обоих проектах.
+
+Проверка:
+
+```bash
+curl -sS -X POST https://cabinet.example.com/api/v1/auth/telegram/start
+# {"token": "...", "deep_link": "https://t.me/my_vpn_bot?start=web_...", ...}
+
+# имитация подтверждения ботом
+curl -sS -o /dev/null -w '%{http_code}\n' -X POST \
+  -H "Authorization: Bearer $WEB_API_TOKEN" -H "Content-Type: application/json" \
+  -d '{"token":"<token>","telegram_id":123456789,"username":"test"}' \
+  https://cabinet.example.com/api/v1/auth/telegram/confirm
+# 204
+```
+
+После этого кнопка «Войти через Telegram» на `/login` ведёт в бота,
+а кабинет открывается по cookie сессии.
+
+Без `BOT_USERNAME` кнопка выключена, а `/auth/telegram/start` отвечает
+`503 login_disabled`; без `WEB_API_TOKEN` бот получает `503` на `confirm`.

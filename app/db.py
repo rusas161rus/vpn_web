@@ -80,6 +80,9 @@ class Database:
             self._settings.db_port,
             self._settings.db_name,
         )
+        removed = await self.cleanup_auth_state()
+        if any(removed.values()):
+            logger.info("Просроченные сессии удалены: %s", removed)
 
     async def _connect(self) -> None:
         """Пять попыток с нарастающей паузой: база может стартовать позже."""
@@ -211,3 +214,179 @@ class Database:
         """INSERT/UPDATE/DELETE; возвращает строку-статус asyncpg."""
 
         return await self.pool.execute(query, *args)
+
+    # --- Вход через Telegram: токены и сессии ---
+
+    async def create_login_session(
+        self,
+        token_hash: str,
+        browser_id: str,
+        ttl_seconds: int,
+    ) -> None:
+        """Запомнить одноразовый токен входа, привязанный к браузеру."""
+
+        await self.pool.execute(
+            """
+            INSERT INTO login_sessions (token_hash, browser_id, status, expires_at)
+            VALUES ($1, $2, 'pending', now() + make_interval(secs => $3))
+            """,
+            token_hash,
+            browser_id,
+            ttl_seconds,
+        )
+
+    async def login_session(self, token_hash: str) -> dict[str, Any] | None:
+        """Состояние входа по хешу токена; None — токена нет."""
+
+        row = await self.pool.fetchrow(
+            """
+            SELECT browser_id, telegram_id, status,
+                   expires_at <= now() AS expired
+              FROM login_sessions
+             WHERE token_hash = $1
+            """,
+            token_hash,
+        )
+        return dict(row) if row is not None else None
+
+    async def expire_login_session(self, token_hash: str) -> None:
+        """Пометить вход просроченным."""
+
+        await self.pool.execute(
+            "UPDATE login_sessions SET status = 'expired' WHERE token_hash = $1",
+            token_hash,
+        )
+
+    async def confirm_login_session(self, token_hash: str, telegram_id: int) -> bool:
+        """Подтвердить вход ботом; False — уже подтверждён или просрочен."""
+
+        confirmed = await self.pool.fetchval(
+            """
+            UPDATE login_sessions
+               SET status = 'confirmed', telegram_id = $2
+             WHERE token_hash = $1
+               AND status = 'pending'
+               AND expires_at > now()
+            RETURNING TRUE
+            """,
+            token_hash,
+            telegram_id,
+        )
+        return bool(confirmed)
+
+    async def take_login_session(self, token_hash: str) -> int | None:
+        """Забрать подтверждённый вход и удалить его (токен одноразовый)."""
+
+        telegram_id = await self.pool.fetchval(
+            """
+            DELETE FROM login_sessions
+             WHERE token_hash = $1 AND status = 'confirmed'
+            RETURNING telegram_id
+            """,
+            token_hash,
+        )
+        return int(telegram_id) if telegram_id is not None else None
+
+    async def upsert_user(self, telegram_id: int, username: str | None) -> None:
+        """Запомнить пользователя кабинета и обновить время последнего входа."""
+
+        await self.pool.execute(
+            """
+            INSERT INTO users (telegram_id, username)
+            VALUES ($1, $2)
+            ON CONFLICT (telegram_id) DO UPDATE
+               SET username     = COALESCE(EXCLUDED.username, users.username),
+                   last_seen_at = now()
+            """,
+            telegram_id,
+            username,
+        )
+
+    async def touch_user(self, telegram_id: int) -> None:
+        """Обновить last_seen_at, но не чаще раза в 5 минут (запись на запрос)."""
+
+        await self.pool.execute(
+            """
+            UPDATE users
+               SET last_seen_at = now()
+             WHERE telegram_id = $1
+               AND last_seen_at < now() - interval '5 minutes'
+            """,
+            telegram_id,
+        )
+
+    async def create_cabinet_session(
+        self,
+        token_hash: str,
+        telegram_id: int,
+        ttl_seconds: int,
+    ) -> None:
+        """Сессия браузера после успешного входа."""
+
+        await self.pool.execute(
+            """
+            INSERT INTO cabinet_sessions (token_hash, telegram_id, expires_at)
+            VALUES ($1, $2, now() + make_interval(secs => $3))
+            """,
+            token_hash,
+            telegram_id,
+            ttl_seconds,
+        )
+
+    async def cabinet_session_user(self, token_hash: str) -> dict[str, Any] | None:
+        """Пользователь по cookie сессии; None — сессии нет или она истекла."""
+
+        row = await self.pool.fetchrow(
+            """
+            WITH session AS (
+                UPDATE cabinet_sessions
+                   SET last_used_at = now()
+                 WHERE token_hash = $1 AND expires_at > now()
+                RETURNING telegram_id, created_at, expires_at
+            )
+            SELECT user.telegram_id,
+                   user.username,
+                   user.first_seen_at,
+                   user.last_seen_at,
+                   session.created_at,
+                   session.expires_at
+              FROM session
+              JOIN users AS user ON user.telegram_id = session.telegram_id
+            """,
+            token_hash,
+        )
+        return dict(row) if row is not None else None
+
+    async def delete_cabinet_session(self, token_hash: str) -> None:
+        """Выход из кабинета."""
+
+        await self.pool.execute(
+            "DELETE FROM cabinet_sessions WHERE token_hash = $1",
+            token_hash,
+        )
+
+    async def cleanup_auth_state(self) -> dict[str, int]:
+        """Удалить просроченные сессии при старте.
+
+        Просроченные входные токены держим ещё час — чтобы разбирать
+        проблемы по логам, а не гадать, куда пропала сессия.
+        """
+
+        async with self.pool.acquire() as connection, connection.transaction():
+            logins = await connection.execute(
+                """
+                DELETE FROM login_sessions
+                 WHERE expires_at < now() - interval '1 hour'
+                """
+            )
+            cabinets = await connection.execute(
+                "DELETE FROM cabinet_sessions WHERE expires_at < now()"
+            )
+
+        def deleted(result: str) -> int:
+            try:
+                return int(result.split()[-1])
+            except (IndexError, ValueError):
+                return 0
+
+        return {"logins": deleted(logins), "cabinets": deleted(cabinets)}

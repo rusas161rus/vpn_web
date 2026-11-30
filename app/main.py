@@ -18,6 +18,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
+from app.auth import router as auth_router
 from app.config import Settings
 from app.db import Database
 from app.logger import setup_logging
@@ -50,6 +51,9 @@ async def security_headers(
     response = await call_next(request)
     for name, value in SECURITY_HEADERS.items():
         response.headers.setdefault(name, value)
+    # Ответы API содержат токены входа — их нельзя кэшировать.
+    if request.url.path.startswith("/api/v1"):
+        response.headers.setdefault("Cache-Control", "no-store")
     return response
 
 
@@ -89,6 +93,7 @@ def create_app(
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
     app.middleware("http")(security_headers)
     app.include_router(web_router)
+    app.include_router(auth_router)
 
     @app.get("/healthz", include_in_schema=False)
     async def healthz() -> JSONResponse:

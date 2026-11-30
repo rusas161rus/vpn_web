@@ -39,12 +39,16 @@ class Settings(BaseSettings):
     web_host: str = "0.0.0.0"
     web_port: int = 8000
 
-    # --- Сессии (понадобятся на шаге 2) ---
+    # --- Сессии (шаг 2) ---
     # 336 часов = 14 дней.
     session_ttl_hours: int = 336
     login_token_ttl_minutes: int = 5
+    # Сколько попыток входа в минуту разрешено с одного IP.
+    login_rate_limit_per_minute: int = 10
     # false — только для локальной разработки по http.
     cookie_secure: bool = True
+    # Часовой пояс интерфейса: в базе UTC, показываем местное время.
+    display_timezone: str = "Europe/Moscow"
 
     # --- PostgreSQL (своя БД кабинета) ---
     db_host: str = "127.0.0.1"
