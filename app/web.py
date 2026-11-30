@@ -185,13 +185,14 @@ async def cabinet_page(
             timezone,
         )
         peak = max((point["bytes"] for point in points), default=0)
+        # Сверху — сегодня, ниже — вчера и дальше: так привычнее читать.
         traffic_rows = [
             {
                 "date": point["day"].strftime("%d.%m"),
                 "bytes": point["bytes"],
                 "human": human_bytes(point["bytes"]),
             }
-            for point in points
+            for point in reversed(points)
         ]
         traffic_total = sum(point["bytes"] for point in points)
         traffic_max = peak or 1

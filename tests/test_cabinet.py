@@ -163,3 +163,23 @@ def test_cabinet_shows_subscription_link() -> None:
 
     assert "Ссылка подписки" in page.text
     assert "https://sub.example.com/abcdef" in page.text
+
+
+def test_cabinet_traffic_newest_first() -> None:
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
+
+    db = FakeDatabase()
+    today = datetime.now(ZoneInfo("Europe/Moscow")).date()
+    earlier = today - timedelta(days=2)
+    db.traffic_daily = [
+        {"remnawave_user_id": 7, "day": earlier, "bytes": 1024**3},
+        {"remnawave_user_id": 7, "day": today, "bytes": 2 * 1024**3},
+    ]
+
+    with cabinet_client(FakePanel(), db) as client:
+        page = client.get("/cabinet")
+
+    marker = 'traffic__day">'
+    start = page.text.index(marker) + len(marker)
+    assert page.text[start : start + 5] == today.strftime("%d.%m")
