@@ -8,14 +8,35 @@
     <link rel="icon" href="{{ url_for('static', path='logo.png') }}" type="image/png">
     <link rel="stylesheet" href="{{ url_for('static', path='app.css') }}?v={{ asset_version }}">
   </head>
-  <body>
+  <body{% if not terms_accepted %} class="has-consent"{% endif %}>
     <main class="page {% block page_class %}{% endblock %}">
       {% block content %}{% endblock %}
     </main>
     <footer class="footer">
       <span>{{ app_name }}</span>
+      <span class="footer__links">
+        <a href="/terms">Лицензионное соглашение</a>
+        <a href="/cookies">Cookie</a>
+      </span>
       <span>© {{ year }}</span>
     </footer>
+
+    {% if not terms_accepted %}
+    <div class="consent" role="region" aria-label="Согласие с документами">
+      <p class="consent__text">
+        Мы используем файлы cookie и обрабатываем данные, необходимые для работы
+        личного кабинета. Продолжая пользоваться сайтом, вы принимаете
+        <a href="/terms">Лицензионное соглашение</a> и
+        <a href="/cookies">Соглашение о cookie</a>.
+      </p>
+      <form class="consent__form" method="post" action="/accept-terms">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="next" value="{{ request.url.path }}">
+        <button class="btn btn-primary btn-small" type="submit">Принять</button>
+      </form>
+    </div>
+    {% endif %}
+
     <script src="{{ url_for('static', path='scroll.js') }}?v={{ asset_version }}" defer></script>
     {% block scripts %}{% endblock %}
   </body>

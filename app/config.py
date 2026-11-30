@@ -71,6 +71,12 @@ class Settings(BaseSettings):
     web_api_token: str = ""
     web_api_rate_limit_per_minute: int = 60
 
+    # --- Реквизиты для юридических документов (/terms, /cookies) ---
+    legal_entity: str = ""
+    legal_inn: str = ""
+    legal_address: str = ""
+    legal_email: str = ""
+
     # --- Remnawave, только чтение (шаг 4) ---
     remnawave_base_url: str = ""
     remnawave_api_token: str = ""

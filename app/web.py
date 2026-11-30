@@ -23,6 +23,7 @@ from app.formatting import (
     to_local,
     tolocal_date,
 )
+from app.legal import TERMS_COOKIE, TERMS_MAX_AGE, TERMS_VERSION
 from app.ratelimit import SlidingWindow
 from app.remnawave import RemnawaveError
 from app.security import csrf_ok, new_token, token_hash
@@ -387,6 +388,62 @@ async def cabinet_traffic(request: Request) -> Response:
         {"rows": rows, "total": human_bytes(total), "max": peak},
         headers={"Cache-Control": "no-store"},
     )
+
+
+@router.get("/terms", response_model=None)
+async def terms_page(request: Request) -> HTMLResponse:
+    """Лицензионное соглашение — публичная страница, без входа."""
+
+    return render(
+        request,
+        "legal_terms.html",
+        {"app_name": "Личный кабинет"},
+    )
+
+
+@router.get("/cookies", response_model=None)
+async def cookies_page(request: Request) -> HTMLResponse:
+    """Соглашение об использовании cookie и обработке данных."""
+
+    return render(
+        request,
+        "legal_cookies.html",
+        {"app_name": "Личный кабинет"},
+    )
+
+
+@router.post("/accept-terms")
+async def accept_terms(
+    request: Request,
+    csrf: Annotated[str, Form()] = "",
+    next: Annotated[str, Form()] = "",
+) -> Response:
+    """Принять документы: запоминаем в cookie и возвращаем на страницу."""
+
+    if not csrf_ok(request, csrf):
+        return render(
+            request,
+            "error.html",
+            {
+                "app_name": "Личный кабинет",
+                "message": "Форма устарела. Обновите страницу и повторите.",
+            },
+            status_code=403,
+        )
+
+    # Только свой путь: открытый редирект на чужой сайт не нужен.
+    target = next if next.startswith("/") and not next.startswith("//") else "/login"
+    response = RedirectResponse(target, status_code=303)
+    response.set_cookie(
+        TERMS_COOKIE,
+        TERMS_VERSION,
+        max_age=TERMS_MAX_AGE,
+        httponly=True,
+        secure=request.app.state.settings.cookie_secure,
+        samesite="lax",
+        path="/",
+    )
+    return response
 
 
 @router.post("/logout")

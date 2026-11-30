@@ -11,6 +11,7 @@ from fastapi import Request
 from fastapi.templating import Jinja2Templates
 from starlette.responses import HTMLResponse
 
+from app.legal import TERMS_UPDATED, TERMS_VERSION, accepted
 from app.security import CSRF_COOKIE
 
 TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
@@ -55,6 +56,16 @@ def render(
         "is_admin": False,
         "csrf_cookie": CSRF_COOKIE,
         "asset_version": ASSET_VERSION,
+        # Баннер согласия: показываем, пока не принята текущая редакция.
+        "terms_accepted": accepted(request),
+        "terms_version": TERMS_VERSION,
+        "terms_updated": TERMS_UPDATED,
+        "legal": {
+            "entity": request.app.state.settings.legal_entity,
+            "inn": request.app.state.settings.legal_inn,
+            "address": request.app.state.settings.legal_address,
+            "email": request.app.state.settings.legal_email,
+        },
     }
     data.update(context or {})
     return templates.TemplateResponse(request, name, data, status_code=status_code)

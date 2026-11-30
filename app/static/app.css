@@ -944,3 +944,113 @@ textarea.input {
   max-width: 210px;
   white-space: normal;
 }
+
+/* --- Правовые документы и баннер согласия --- */
+
+.footer__links {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.footer__links a {
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.footer__links a:hover {
+  color: var(--text);
+}
+
+.consent {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: 16px;
+  z-index: 20;
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 14px 18px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+
+.consent__text {
+  margin: 0;
+  max-width: 720px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.consent__text a {
+  color: var(--accent);
+}
+
+.consent__form {
+  margin: 0;
+}
+
+@media (max-width: 640px) {
+  .consent {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+.legal {
+  max-width: 820px;
+}
+
+.legal h2 {
+  margin: 28px 0 10px;
+  font-size: 18px;
+}
+
+.legal h3 {
+  margin: 18px 0 8px;
+  font-size: 15px;
+}
+
+.legal p,
+.legal li {
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.68;
+}
+
+.legal p {
+  margin: 0 0 10px;
+}
+
+.legal ul,
+.legal ol {
+  margin: 8px 0 12px 22px;
+  padding: 0;
+}
+
+.legal li {
+  margin-bottom: 6px;
+}
+
+.legal .meta {
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.legal .muted {
+  color: var(--muted);
+}
+
+/* Баннер согласия перекрывает низ страницы — освобождаем место. */
+body.has-consent {
+  padding-bottom: 118px;
+}
