@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -13,8 +14,25 @@ from starlette.responses import HTMLResponse
 from app.security import CSRF_COOKIE
 
 TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
+STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
+
+
+def _asset_version() -> str:
+    """Короткий хеш статики: он в ссылке, поэтому браузер не залипнет
+    на старом CSS после обновления контейнера.
+    """
+
+    digest = hashlib.sha256()
+    for path in sorted(STATIC_DIR.iterdir()):
+        if path.is_file():
+            digest.update(path.name.encode("utf-8"))
+            digest.update(path.read_bytes())
+    return digest.hexdigest()[:10]
+
+
+ASSET_VERSION = _asset_version()
 
 
 def render(
@@ -36,6 +54,7 @@ def render(
         "csrf": getattr(request.state, "csrf", ""),
         "is_admin": False,
         "csrf_cookie": CSRF_COOKIE,
+        "asset_version": ASSET_VERSION,
     }
     data.update(context or {})
     return templates.TemplateResponse(request, name, data, status_code=status_code)

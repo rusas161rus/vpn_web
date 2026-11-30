@@ -14,34 +14,38 @@
   {% if error %}<p class="flash flash--error">{{ error }}</p>{% endif %}
 
   <h2 class="section-title">Выдать скидку</h2>
-  <form class="form" method="post" action="/admin/discounts">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <div class="form__grid">
-      <label class="field">
-        <span>Telegram ID</span>
-        <input class="input" name="telegram_id" inputmode="numeric" required
-               value="{{ form.telegram_id }}" placeholder="123456789">
-      </label>
-      <label class="field">
-        <span>Процент</span>
-        <input class="input" name="percent" inputmode="numeric" required
-               value="{{ form.percent }}" placeholder="15">
-      </label>
-      <label class="field">
-        <span>Срок (пусто — бессрочно)</span>
-        <input class="input" type="date" name="expires_at" value="{{ form.expires_at }}">
-      </label>
-      <label class="field field--wide">
-        <span>Причина</span>
-        <input class="input" name="reason" maxlength="200"
-               value="{{ form.reason }}" placeholder="Лояльность: третье продление">
-      </label>
-    </div>
-    <button class="btn btn-primary btn-small" type="submit">Выдать</button>
-    <p class="muted small">
-      Скидка одноразовая: пока её не отметили использованной, бот её показывает.
-    </p>
-  </form>
+  <div class="panel">
+    <form class="form" method="post" action="/admin/discounts">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <div class="form__grid">
+        <label class="field">
+          <span>Telegram ID</span>
+          <input class="input" name="telegram_id" inputmode="numeric" required
+                 value="{{ form.telegram_id }}" placeholder="123456789">
+        </label>
+        <label class="field">
+          <span>Процент</span>
+          <input class="input" name="percent" inputmode="numeric" required
+                 value="{{ form.percent }}" placeholder="15">
+        </label>
+        <label class="field">
+          <span>Срок (пусто — бессрочно)</span>
+          <input class="input" type="date" name="expires_at" value="{{ form.expires_at }}">
+        </label>
+        <label class="field field--wide">
+          <span>Причина</span>
+          <input class="input" name="reason" maxlength="200"
+                 value="{{ form.reason }}" placeholder="Лояльность: третье продление">
+        </label>
+      </div>
+      <div class="form__actions">
+        <button class="btn btn-primary btn-small" type="submit">Выдать скидку</button>
+      </div>
+      <p class="muted small">
+        Скидка одноразовая: пока её не отметили использованной, бот её показывает.
+      </p>
+    </form>
+  </div>
 
   <h2 class="section-title">История</h2>
   <form class="form form--inline" method="get" action="/admin/discounts">

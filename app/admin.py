@@ -111,6 +111,7 @@ async def dashboard(request: Request, ok: str = "") -> Response:
         request,
         "admin_dashboard.html",
         {
+            "active_nav": "admin",
             "display_name": display_name(user),
             "is_admin": True,
             "stats": await _stats(db),
@@ -346,6 +347,7 @@ async def _render_discounts(
         request,
         "admin_discounts.html",
         {
+            "active_nav": "discounts",
             "display_name": display_name(user),
             "is_admin": True,
             "rows": [_discount_row(row, timezone) for row in rows],

@@ -161,17 +161,41 @@ body {
 
 .topbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
   margin-bottom: 24px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: rgba(17, 24, 39, 0.6);
+}
+
+.topbar__logout {
+  margin: 0;
+}
+
+.topbar__logout .btn {
+  margin: 0;
+  min-height: 34px;
+  padding: 0 12px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.topbar__logout .btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--text);
 }
 
 .topbar__brand {
   display: flex;
   align-items: center;
   gap: 10px;
+  color: var(--text);
   font-weight: 600;
+  text-decoration: none;
 }
 
 .card-wide {
@@ -310,24 +334,30 @@ code {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 14px;
+  gap: 8px;
+  /* «Выйти» остаётся в левом углу, ссылки уходят вправо. */
+  margin-left: auto;
 }
 
 .nav__link {
-  padding: 6px 2px;
-  border-bottom: 1px solid transparent;
+  padding: 8px 14px;
+  border: 1px solid transparent;
+  border-radius: 10px;
   color: var(--muted);
   font-size: 14px;
   text-decoration: none;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 
 .nav__link:hover {
+  background: rgba(255, 255, 255, 0.04);
   color: var(--text);
 }
 
 .nav__link--active {
-  border-bottom-color: var(--accent);
-  color: var(--text);
+  border-color: rgba(79, 140, 255, 0.45);
+  background: rgba(79, 140, 255, 0.14);
+  color: #fff;
 }
 
 .nav form {
@@ -580,4 +610,40 @@ code {
   font-size: 12px;
   white-space: normal;
   word-break: break-word;
+}
+
+/* Панель вокруг форм: поля не «висят» на фоне карточки. */
+
+.panel {
+  margin-top: 12px;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.panel .form {
+  margin-top: 0;
+}
+
+.form__actions {
+  display: flex;
+  width: 100%;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+@media (max-width: 640px) {
+  .nav {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .form__actions {
+    justify-content: stretch;
+  }
+
+  .form__actions .btn {
+    width: 100%;
+  }
 }

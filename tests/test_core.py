@@ -147,3 +147,19 @@ def test_lifespan_starts_and_stops_database(
     with TestClient(app):
         assert fake_db.started
     assert fake_db.closed
+
+
+def test_static_assets_are_versioned(client: TestClient) -> None:
+    """Версия в ссылке: иначе браузер и NPM держат старый CSS."""
+
+    page = client.get("/login")
+
+    assert "app.css?v=" in page.text
+
+
+def test_pages_and_static_are_revalidated(client: TestClient) -> None:
+    page = client.get("/login")
+    asset = client.get("/static/app.css")
+
+    assert page.headers["cache-control"] == "no-cache"
+    assert asset.headers["cache-control"] == "no-cache"

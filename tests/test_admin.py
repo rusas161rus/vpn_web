@@ -297,3 +297,22 @@ def test_actions_are_audited(
 
     page = logged_client.get("/admin")
     assert "discount.create" in page.text
+
+
+def test_dashboard_links_to_discounts(logged_client: TestClient) -> None:
+    """Ссылка на скидки должна быть в шапке: иначе до формы не добраться."""
+
+    page = logged_client.get("/admin")
+
+    assert 'href="/admin/discounts"' in page.text
+    assert "Скидки" in page.text
+
+
+def test_navigation_order(logged_client: TestClient) -> None:
+    page = logged_client.get("/admin").text
+
+    cabinet = page.index('href="/cabinet"')
+    admin = page.index('href="/admin"')
+    discounts = page.index('href="/admin/discounts"')
+
+    assert cabinet < admin < discounts

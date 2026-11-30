@@ -1,17 +1,23 @@
 <header class="topbar">
+  <form class="topbar__logout" method="post" action="/logout">
+    <button class="btn btn-ghost btn-small" type="submit" title="Выйти из кабинета">
+      Выйти
+    </button>
+  </form>
+
   <a class="topbar__brand" href="/cabinet">
-    <img src="{{ url_for('static', path='logo.svg') }}" width="36" height="36" alt="">
+    <img src="{{ url_for('static', path='logo.svg') }}" width="32" height="32" alt="">
     <span>{{ app_name }}</span>
   </a>
+
   <nav class="nav">
     <a class="nav__link{% if active_nav == 'cabinet' %} nav__link--active{% endif %}"
        href="/cabinet">Кабинет</a>
     {% if is_admin %}
     <a class="nav__link{% if active_nav == 'admin' %} nav__link--active{% endif %}"
        href="/admin">Админка</a>
+    <a class="nav__link{% if active_nav == 'discounts' %} nav__link--active{% endif %}"
+       href="/admin/discounts">Скидки</a>
     {% endif %}
-    <form method="post" action="/logout">
-      <button class="btn btn-ghost btn-small" type="submit">Выйти</button>
-    </form>
   </nav>
 </header>

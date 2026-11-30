@@ -57,9 +57,12 @@ async def security_headers(
     response = await call_next(request)
     for name, value in SECURITY_HEADERS.items():
         response.headers.setdefault(name, value)
-    # Ответы API содержат токены входа — их нельзя кэшировать.
+    # API-ответы содержат токены — их нельзя кэшировать; страницы и статику
+    # разрешаем кэшировать, но с обязательной проверкой на сервере.
     if request.url.path.startswith("/api/v1"):
         response.headers.setdefault("Cache-Control", "no-store")
+    else:
+        response.headers.setdefault("Cache-Control", "no-cache")
     return response
 
 

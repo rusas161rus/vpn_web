@@ -28,26 +28,30 @@
   </div>
 
   <h2 class="section-title">Бот</h2>
-  <form class="form" method="post" action="/admin/flags">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <label class="check">
-      <input type="checkbox" name="reissue" value="1"
-             {% if config.flags.reissue %}checked{% endif %}>
-      Перевыпуск подписки
-    </label>
-    <label class="check">
-      <input type="checkbox" name="device_monitor" value="1"
-             {% if config.flags.device_monitor %}checked{% endif %}>
-      Монитор новых устройств
-    </label>
-    <label class="check">
-      <input type="checkbox" name="maintenance" value="1"
-             {% if config.maintenance %}checked{% endif %}>
-      Режим обслуживания
-    </label>
-    <button class="btn btn-primary btn-small" type="submit">Сохранить</button>
-    <p class="muted small">Изменено: {{ config_updated_at }}. Бот забирает флаги раз в минуту.</p>
-  </form>
+  <div class="panel">
+    <form class="form" method="post" action="/admin/flags">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="check">
+        <input type="checkbox" name="reissue" value="1"
+               {% if config.flags.reissue %}checked{% endif %}>
+        Перевыпуск подписки
+      </label>
+      <label class="check">
+        <input type="checkbox" name="device_monitor" value="1"
+               {% if config.flags.device_monitor %}checked{% endif %}>
+        Монитор новых устройств
+      </label>
+      <label class="check">
+        <input type="checkbox" name="maintenance" value="1"
+               {% if config.maintenance %}checked{% endif %}>
+        Режим обслуживания
+      </label>
+      <div class="form__actions">
+        <button class="btn btn-primary btn-small" type="submit">Сохранить</button>
+      </div>
+      <p class="muted small">Изменено: {{ config_updated_at }}. Бот забирает флаги раз в минуту.</p>
+    </form>
+  </div>
 
   <h2 class="section-title">Последний пульс</h2>
   {% if heartbeat %}
