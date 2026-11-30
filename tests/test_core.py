@@ -164,5 +164,8 @@ def test_pages_and_static_are_revalidated(client: TestClient) -> None:
     page = client.get("/login")
     asset = client.get("/static/app.css")
 
-    assert page.headers["cache-control"] == "no-cache"
+    # Страницы не кэшируются совсем: в них данные пользователя.
+    assert page.headers["cache-control"] == "no-store"
+    assert page.headers["vary"] == "Cookie"
+    # Версионированная статика — с проверкой на сервере.
     assert asset.headers["cache-control"] == "no-cache"

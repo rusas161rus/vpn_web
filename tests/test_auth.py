@@ -255,3 +255,24 @@ def test_auth_responses_are_not_cached(client: TestClient) -> None:
     response = client.post("/api/v1/auth/telegram/start")
 
     assert response.headers["cache-control"] == "no-store"
+
+
+def test_session_is_bound_to_browser_cookies(fake_db: FakeDatabase) -> None:
+    """Второй «браузер» без cookie сессии видит только форму входа."""
+
+    from fastapi.testclient import TestClient
+
+    from app.main import create_app
+    from conftest import login, make_settings
+
+    app = create_app(make_settings(), database=fake_db)  # type: ignore[arg-type]
+
+    with TestClient(app) as first:
+        login(first)
+        assert first.get("/cabinet", follow_redirects=False).status_code == 200
+
+        with TestClient(app) as other:
+            response = other.get("/cabinet", follow_redirects=False)
+
+            assert response.status_code == 303
+            assert response.headers["location"] == "/login"

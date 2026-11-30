@@ -61,12 +61,16 @@ async def security_headers(
     response = await call_next(request)
     for name, value in SECURITY_HEADERS.items():
         response.headers.setdefault(name, value)
-    # API-ответы содержат токены — их нельзя кэшировать; страницы и статику
-    # разрешаем кэшировать, но с обязательной проверкой на сервере.
+    # API-ответы содержат токены; HTML-страницы — данные пользователя.
+    # Их нельзя кэшировать ни браузеру, ни прокси: иначе кабинет может
+    # открыться без входа из чужого кэша. Статику кэшируем, но с проверкой.
     if request.url.path.startswith("/api/v1"):
         response.headers.setdefault("Cache-Control", "no-store")
-    else:
+    elif request.url.path.startswith("/static/"):
         response.headers.setdefault("Cache-Control", "no-cache")
+    else:
+        response.headers.setdefault("Cache-Control", "no-store")
+        response.headers.setdefault("Vary", "Cookie")
     return response
 
 
