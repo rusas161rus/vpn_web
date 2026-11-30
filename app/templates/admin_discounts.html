@@ -160,11 +160,11 @@
   <h2 class="section-title">История</h2>
   {% if history %}
   <div class="table-wrap">
-    <table class="table">
+    <table class="table table--compact">
       <thead>
         <tr>
           <th>Дата</th><th>Тип</th><th>Кому</th><th>Скидка</th>
-          <th>Приглашённый</th><th>Комментарий</th><th>Статус</th><th></th>
+          <th>Приглашённый</th><th>Комментарий</th><th></th>
         </tr>
       </thead>
       <tbody>
@@ -175,6 +175,7 @@
             <span class="badge badge--{{ 'used' if row.kind_key == 'referral' else 'active' }}">
               {{ row.kind }}
             </span>
+            <div class="muted small">{{ row.status }}</div>
           </td>
           <td>
             <code>{{ row.telegram_id }}</code>
@@ -193,8 +194,7 @@
             —
             {% endif %}
           </td>
-          <td class="wrap">{{ row.basis }}</td>
-          <td><span class="badge badge--{{ row.status_key }}">{{ row.status }}</span></td>
+          <td class="cell-note">{{ row.basis }}</td>
           <td class="table__actions">
             {% if row.kind_key == 'referral' %}
             <form method="post" action="/admin/discounts/referrals/{{ row.id }}/delete">

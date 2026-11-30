@@ -531,12 +531,16 @@ code {
 }
 
 .table__actions {
-  display: flex;
-  gap: 8px;
+  position: sticky;
+  right: 0;
+  background: var(--card);
+  box-shadow: -14px 0 16px -14px rgba(0, 0, 0, 0.65);
+  white-space: nowrap;
 }
 
 .table__actions form {
-  margin: 0;
+  display: inline-flex;
+  margin: 0 0 0 8px;
 }
 
 .badge {
@@ -925,4 +929,18 @@ textarea.input {
 .notice__text {
   margin: 0;
   white-space: pre-line;
+}
+
+/* --- Компактная история скидок: всё влезает без прокрутки --- */
+
+.table--compact th,
+.table--compact td {
+  padding: 8px 10px;
+  font-size: 13px;
+}
+
+.table--compact td.cell-note {
+  min-width: 110px;
+  max-width: 210px;
+  white-space: normal;
 }
