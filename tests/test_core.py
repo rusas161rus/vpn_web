@@ -90,6 +90,7 @@ def test_login_page_has_active_button(client: TestClient) -> None:
     assert response.status_code == 200
     assert "Личный кабинет" in response.text
     assert "/static/logo.png" in response.text
+    assert "/static/logo-hero.jpg" in response.text
     assert "Войти через Telegram" in response.text
     # Кнопка активна: шаг 2 подключил вход.
     assert "data-login-button" in response.text

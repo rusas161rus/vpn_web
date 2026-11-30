@@ -5,8 +5,9 @@
 
 {% block content %}
 <section class="card">
-  <img class="login__logo" src="{{ url_for('static', path='logo.png') }}"
-       width="56" height="56" alt="">
+  <img class="login__hero login__hero--small"
+       src="{{ url_for('static', path='logo-hero.jpg') }}"
+       width="640" height="575" alt="">
   <h1 class="login__title">Не получилось</h1>
   <p class="login__lead">{{ message }}</p>
   <a class="btn btn-ghost" href="/cabinet">Вернуться в кабинет</a>

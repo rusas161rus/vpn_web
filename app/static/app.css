@@ -65,15 +65,17 @@ body {
   text-align: center;
 }
 
-.login__logo {
+.login__hero {
   display: block;
-  width: 84px;
-  height: 84px;
-  margin: 0 auto 20px;
-  padding: 8px;
-  background: #fff;
-  border-radius: 20px;
-  filter: drop-shadow(0 10px 24px rgba(79, 140, 255, 0.35));
+  width: min(280px, 78%);
+  height: auto;
+  margin: 0 auto 18px;
+  border-radius: 18px;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55);
+}
+
+.login__hero--small {
+  width: min(200px, 60%);
 }
 
 .login__title {
