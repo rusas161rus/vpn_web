@@ -63,6 +63,15 @@ def client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
+def display_name(user: dict[str, Any]) -> str:
+    """Имя для шапки кабинета: @username, иначе «ID 123»."""
+
+    username = user.get("username")
+    if username:
+        return f"@{username}"
+    return f"ID {user['telegram_id']}"
+
+
 async def current_user(request: Request) -> dict[str, Any] | None:
     """Пользователь кабинета по cookie сессии; None — не вошёл."""
 

@@ -1,31 +1,52 @@
 """Общие фикстуры тестов: настройки, заглушка БД и HTTP-клиент.
 
-PostgreSQL не поднимается: приложение работает с FakeDatabase,
-поэтому тесты быстрые и не требуют docker.
+PostgreSQL не поднимается: приложение работает с FakeDatabase. Заглушка
+понимает только те SQL-запросы, которые есть в коде: неизвестный запрос
+роняет тест, а не возвращает пустой ответ — иначе ошибки в SQL проходили
+бы мимо тестов (уже научены горьким опытом с `user.telegram_id`).
 """
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.auth import start_limiter
+from app.botconfig import DEFAULT_FLAGS
 from app.config import Settings
 from app.main import create_app
 
+ADMIN_TELEGRAM_ID = 123456789
+
 
 class FakeDatabase:
-    """Заглушка Database: те же методы, но словари в памяти."""
+    """Заглушка Database: те же методы, но данные в памяти."""
 
     def __init__(self, healthy: bool = True) -> None:
         self.healthy = healthy
         self.started = False
         self.closed = False
-        self.login_sessions: dict[str, dict[str, object]] = {}
-        self.cabinet_sessions: dict[str, dict[str, object]] = {}
-        self.users: dict[int, dict[str, object]] = {}
+
+        # Вход и сессии
+        self.login_sessions: dict[str, dict[str, Any]] = {}
+        self.cabinet_sessions: dict[str, dict[str, Any]] = {}
+        self.users: dict[int, dict[str, Any]] = {}
+
+        # Скидки, конфигурация бота, аудит
+        self.discounts: list[dict[str, Any]] = []
+        self.next_discount_id = 1
+        self.bot_config: dict[str, Any] = {
+            "flags": dict(DEFAULT_FLAGS),
+            "maintenance": False,
+            "updated_at": None,
+        }
+        self.heartbeats: list[dict[str, Any]] = []
+        self.audit: list[dict[str, Any]] = []
+        self.next_audit_id = 1
 
     async def start(self) -> None:
         self.started = True
@@ -51,11 +72,11 @@ class FakeDatabase:
             "expires_at": datetime.now(UTC) + timedelta(seconds=ttl_seconds),
         }
 
-    async def login_session(self, token_hash: str) -> dict[str, object] | None:
+    async def login_session(self, token_hash: str) -> dict[str, Any] | None:
         row = self.login_sessions.get(token_hash)
         if row is None:
             return None
-        return {**row, "expired": row["expires_at"] <= datetime.now(UTC)}  # type: ignore[operator]
+        return {**row, "expired": row["expires_at"] <= datetime.now(UTC)}
 
     async def expire_login_session(self, token_hash: str) -> None:
         row = self.login_sessions.get(token_hash)
@@ -66,7 +87,7 @@ class FakeDatabase:
         row = self.login_sessions.get(token_hash)
         if row is None or row["status"] != "pending":
             return False
-        if row["expires_at"] <= datetime.now(UTC):  # type: ignore[operator]
+        if row["expires_at"] <= datetime.now(UTC):
             return False
         row["status"] = "confirmed"
         row["telegram_id"] = telegram_id
@@ -77,7 +98,7 @@ class FakeDatabase:
         if row is None or row["status"] != "confirmed":
             return None
         self.login_sessions.pop(token_hash)
-        return int(row["telegram_id"])  # type: ignore[arg-type]
+        return int(row["telegram_id"])
 
     async def upsert_user(self, telegram_id: int, username: str | None) -> None:
         now = datetime.now(UTC)
@@ -99,8 +120,6 @@ class FakeDatabase:
         if user is not None:
             user["last_seen_at"] = datetime.now(UTC)
 
-    # --- Сессии кабинета ---
-
     async def create_cabinet_session(
         self,
         token_hash: str,
@@ -114,11 +133,11 @@ class FakeDatabase:
             "expires_at": now + timedelta(seconds=ttl_seconds),
         }
 
-    async def cabinet_session_user(self, token_hash: str) -> dict[str, object] | None:
+    async def cabinet_session_user(self, token_hash: str) -> dict[str, Any] | None:
         session = self.cabinet_sessions.get(token_hash)
-        if session is None or session["expires_at"] <= datetime.now(UTC):  # type: ignore[operator]
+        if session is None or session["expires_at"] <= datetime.now(UTC):
             return None
-        user = self.users.get(int(session["telegram_id"]))  # type: ignore[arg-type]
+        user = self.users.get(int(session["telegram_id"]))
         if user is None:
             return None
         return {
@@ -133,6 +152,204 @@ class FakeDatabase:
     async def delete_cabinet_session(self, token_hash: str) -> None:
         self.cabinet_sessions.pop(token_hash, None)
 
+    # --- Низкоуровневые методы: мини-заглушка SQL ---
+    #
+    # Домен-модули (скидки, конфигурация бота, аудит) обращаются к базе
+    # напрямую. Заглушка распознаёт запросы по фрагментам SQL.
+
+    async def fetchrow(self, query: str, *args: Any) -> dict[str, Any] | None:
+        sql = _flat(query)
+
+        if "AS users," in sql:
+            return self._stats()
+        if "FROM bot_config" in sql:
+            return self.bot_config
+        if "INSERT INTO discounts" in sql:
+            return self._create_discount(*args)
+        if "FROM discounts" in sql and "ORDER BY percent DESC" in sql:
+            return _active(self.discounts, int(args[0]))
+        if "FROM bot_heartbeat" in sql:
+            return self.heartbeats[-1] if self.heartbeats else None
+
+        raise AssertionError(f"FakeDatabase.fetchrow: неизвестный SQL: {sql[:100]}")
+
+    async def fetch(self, query: str, *args: Any) -> list[dict[str, Any]]:
+        sql = _flat(query)
+
+        if "FROM discounts" in sql and "telegram_id = $2" in sql:
+            return _discount_page(
+                self.discounts, limit=int(args[0]), telegram_id=args[1]
+            )
+        if "FROM discounts" in sql and "ORDER BY created_at DESC" in sql:
+            return _discount_page(
+                self.discounts,
+                limit=int(args[1]),
+                telegram_id=int(args[0]),
+                by_created=True,
+            )
+        if "FROM admin_audit" in sql:
+            return list(reversed(self.audit))[: int(args[0])]
+
+        raise AssertionError(f"FakeDatabase.fetch: неизвестный SQL: {sql[:100]}")
+
+    async def fetchval(self, query: str, *args: Any) -> Any:
+        sql = _flat(query)
+
+        if "UPDATE discounts" in sql:
+            return _mark_used(self.discounts, int(args[0]))
+        if "DELETE FROM discounts" in sql:
+            return _delete(self.discounts, int(args[0]))
+
+        raise AssertionError(f"FakeDatabase.fetchval: неизвестный SQL: {sql[:100]}")
+
+    async def execute(self, query: str, *args: Any) -> str:
+        sql = _flat(query)
+
+        if "INSERT INTO admin_audit" in sql:
+            self.audit.append(
+                {
+                    "id": self.next_audit_id,
+                    "admin_telegram_id": args[0],
+                    "action": args[1],
+                    "payload": args[2] if isinstance(args[2], dict) else {},
+                    "created_at": datetime.now(UTC),
+                }
+            )
+            self.next_audit_id += 1
+            return "INSERT 0 1"
+
+        if "INSERT INTO bot_heartbeat" in sql:
+            self.heartbeats.append(
+                {"payload": args[0], "received_at": datetime.now(UTC)}
+            )
+            return "INSERT 0 1"
+
+        if "DELETE FROM bot_heartbeat" in sql:
+            return "DELETE 0"
+
+        if "UPDATE bot_config" in sql:
+            self.bot_config = {
+                "flags": {**DEFAULT_FLAGS, **args[0]},
+                "maintenance": bool(args[1]),
+                "updated_at": datetime.now(UTC),
+            }
+            return "UPDATE 1"
+
+        raise AssertionError(f"FakeDatabase.execute: неизвестный SQL: {sql[:100]}")
+
+    # --- Внутренние помощники заглушки ---
+
+    def _stats(self) -> dict[str, int]:
+        now = datetime.now(UTC)
+        active = sum(
+            1
+            for row in self.discounts
+            if row["used_at"] is None
+            and (row["expires_at"] is None or row["expires_at"] > now)
+        )
+        sessions = sum(
+            1 for s in self.cabinet_sessions.values() if s["expires_at"] > now
+        )
+        return {
+            "users": len(self.users),
+            "active_discounts": active,
+            "sessions": sessions,
+        }
+
+    def _create_discount(
+        self,
+        telegram_id: int,
+        percent: int,
+        reason: str | None,
+        expires_at: datetime | None,
+        created_by: int,
+    ) -> dict[str, Any]:
+        row = {
+            "id": self.next_discount_id,
+            "telegram_id": int(telegram_id),
+            "percent": int(percent),
+            "source": "manual",
+            "reason": reason,
+            "created_at": datetime.now(UTC),
+            "expires_at": expires_at,
+            "used_at": None,
+            "used_by": None,
+            "created_by": created_by,
+        }
+        self.next_discount_id += 1
+        self.discounts.append(row)
+        return row
+
+    def add_discount(
+        self,
+        telegram_id: int,
+        percent: int,
+        *,
+        expires_at: datetime | None = None,
+        used: bool = False,
+        reason: str | None = None,
+    ) -> dict[str, Any]:
+        """Помощник тестов: сразу положить скидку в «базу»."""
+
+        row = self._create_discount(telegram_id, percent, reason, expires_at, 0)
+        if used:
+            row["used_at"] = datetime.now(UTC)
+        return row
+
+
+def _flat(sql: str) -> str:
+    """Схлопнуть переводы строк: сравнение фрагментов становится простым."""
+
+    return re.sub(r"\s+", " ", sql)
+
+
+def _active(
+    rows: list[dict[str, Any]],
+    telegram_id: int,
+) -> dict[str, Any] | None:
+    now = datetime.now(UTC)
+    suitable = [
+        row
+        for row in rows
+        if row["telegram_id"] == telegram_id
+        and row["used_at"] is None
+        and (row["expires_at"] is None or row["expires_at"] > now)
+    ]
+    if not suitable:
+        return None
+    return max(suitable, key=lambda row: (row["percent"], -row["id"]))
+
+
+def _discount_page(
+    rows: list[dict[str, Any]],
+    *,
+    limit: int,
+    telegram_id: int | None,
+    by_created: bool = False,
+) -> list[dict[str, Any]]:
+    selected = [
+        row for row in rows if telegram_id is None or row["telegram_id"] == telegram_id
+    ]
+    key = "created_at" if by_created else "id"
+    selected.sort(key=lambda row: row[key], reverse=True)
+    return selected[:limit]
+
+
+def _mark_used(rows: list[dict[str, Any]], discount_id: int) -> bool | None:
+    for row in rows:
+        if row["id"] == discount_id and row["used_at"] is None:
+            row["used_at"] = datetime.now(UTC)
+            return True
+    return None
+
+
+def _delete(rows: list[dict[str, Any]], discount_id: int) -> bool | None:
+    for index, row in enumerate(rows):
+        if row["id"] == discount_id:
+            rows.pop(index)
+            return True
+    return None
+
 
 def make_settings(**overrides: object) -> Settings:
     """Настройки без чтения .env: всё важное передаётся явно."""
@@ -142,6 +359,7 @@ def make_settings(**overrides: object) -> Settings:
         "web_base_url": "http://testserver",
         "bot_username": "test_bot",
         "web_api_token": "test-bot-token",
+        "admin_telegram_ids": str(ADMIN_TELEGRAM_ID),
         # В тестах http://testserver, поэтому Secure-cookie не отправилась бы.
         "cookie_secure": False,
         "_env_file": None,
@@ -172,3 +390,27 @@ def client(settings: Settings, fake_db: FakeDatabase) -> TestClient:
     app = create_app(settings, database=fake_db)  # type: ignore[arg-type]
     with TestClient(app) as test_client:
         yield test_client
+
+
+@pytest.fixture
+def logged_client(client: TestClient) -> TestClient:
+    """Клиент, уже вошедший в кабинет как админ."""
+
+    login(client, ADMIN_TELEGRAM_ID, "admin_user")
+    return client
+
+
+def login(
+    client: TestClient,
+    telegram_id: int = ADMIN_TELEGRAM_ID,
+    username: str | None = "admin_user",
+) -> None:
+    """Пройти вход целиком: start → confirm ботом → status."""
+
+    token = client.post("/api/v1/auth/telegram/start").json()["token"]
+    client.post(
+        "/api/v1/auth/telegram/confirm",
+        headers={"Authorization": "Bearer test-bot-token"},
+        json={"token": token, "telegram_id": telegram_id, "username": username},
+    )
+    client.get("/api/v1/auth/telegram/status", params={"token": token})

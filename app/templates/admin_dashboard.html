@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+
+{% block title %}Админка — {{ app_name }}{% endblock %}
+{% block page_class %}page-wide{% endblock %}
+
+{% block content %}
+{% include "_nav.html" %}
+
+<section class="card card-wide">
+  <h1 class="cabinet__hello">Админка</h1>
+  <p class="muted">{{ display_name }}</p>
+
+  {% if flash %}<p class="flash">{{ flash }}</p>{% endif %}
+
+  <div class="grid">
+    <div class="stat">
+      <span class="stat__value">{{ stats.users }}</span>
+      <span class="stat__label">пользователей</span>
+    </div>
+    <div class="stat">
+      <span class="stat__value">{{ stats.active_discounts }}</span>
+      <span class="stat__label">активных скидок</span>
+    </div>
+    <div class="stat">
+      <span class="stat__value">{{ stats.sessions }}</span>
+      <span class="stat__label">сессий</span>
+    </div>
+  </div>
+
+  <h2 class="section-title">Бот</h2>
+  <form class="form" method="post" action="/admin/flags">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="check">
+      <input type="checkbox" name="reissue" value="1"
+             {% if config.flags.reissue %}checked{% endif %}>
+      Перевыпуск подписки
+    </label>
+    <label class="check">
+      <input type="checkbox" name="device_monitor" value="1"
+             {% if config.flags.device_monitor %}checked{% endif %}>
+      Монитор новых устройств
+    </label>
+    <label class="check">
+      <input type="checkbox" name="maintenance" value="1"
+             {% if config.maintenance %}checked{% endif %}>
+      Режим обслуживания
+    </label>
+    <button class="btn btn-primary btn-small" type="submit">Сохранить</button>
+    <p class="muted small">Изменено: {{ config_updated_at }}. Бот забирает флаги раз в минуту.</p>
+  </form>
+
+  <h2 class="section-title">Последний пульс</h2>
+  {% if heartbeat %}
+  <dl class="facts">
+    <div class="facts__row"><dt>Получен</dt><dd>{{ heartbeat_at }}</dd></div>
+    <div class="facts__row"><dt>Версия</dt><dd>{{ heartbeat.payload.version or "—" }}</dd></div>
+    <div class="facts__row"><dt>Подписок</dt><dd>{{ heartbeat.payload.subscriptions or 0 }}</dd></div>
+    <div class="facts__row"><dt>Активных</dt><dd>{{ heartbeat.payload.active or 0 }}</dd></div>
+    <div class="facts__row"><dt>Неудачных уведомлений</dt><dd>{{ heartbeat.payload.outbox_failed or 0 }}</dd></div>
+    <div class="facts__row"><dt>Нод онлайн</dt><dd>{{ heartbeat.payload.nodes_online or 0 }}</dd></div>
+  </dl>
+  {% else %}
+  <p class="muted">Пульс ещё не приходил: бот пришлёт его после обновления.</p>
+  {% endif %}
+
+  <h2 class="section-title">Журнал действий</h2>
+  {% if entries %}
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr><th>Когда</th><th>Админ</th><th>Действие</th><th>Данные</th></tr>
+      </thead>
+      <tbody>
+        {% for entry in entries %}
+        <tr>
+          <td>{{ entry.created_at }}</td>
+          <td><code>{{ entry.admin }}</code></td>
+          <td>{{ entry.action }}</td>
+          <td class="mono">{{ entry.payload | tojson }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="muted">Пока пусто.</p>
+  {% endif %}
+</section>
+{% endblock %}

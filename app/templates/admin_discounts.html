@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+
+{% block title %}Скидки — {{ app_name }}{% endblock %}
+{% block page_class %}page-wide{% endblock %}
+
+{% block content %}
+{% include "_nav.html" %}
+
+<section class="card card-wide">
+  <h1 class="cabinet__hello">Скидки</h1>
+  <p class="muted">{{ display_name }}</p>
+
+  {% if flash %}<p class="flash">{{ flash }}</p>{% endif %}
+  {% if error %}<p class="flash flash--error">{{ error }}</p>{% endif %}
+
+  <h2 class="section-title">Выдать скидку</h2>
+  <form class="form" method="post" action="/admin/discounts">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="form__grid">
+      <label class="field">
+        <span>Telegram ID</span>
+        <input class="input" name="telegram_id" inputmode="numeric" required
+               value="{{ form.telegram_id }}" placeholder="123456789">
+      </label>
+      <label class="field">
+        <span>Процент</span>
+        <input class="input" name="percent" inputmode="numeric" required
+               value="{{ form.percent }}" placeholder="15">
+      </label>
+      <label class="field">
+        <span>Срок (пусто — бессрочно)</span>
+        <input class="input" type="date" name="expires_at" value="{{ form.expires_at }}">
+      </label>
+      <label class="field field--wide">
+        <span>Причина</span>
+        <input class="input" name="reason" maxlength="200"
+               value="{{ form.reason }}" placeholder="Лояльность: третье продление">
+      </label>
+    </div>
+    <button class="btn btn-primary btn-small" type="submit">Выдать</button>
+    <p class="muted small">
+      Скидка одноразовая: пока её не отметили использованной, бот её показывает.
+    </p>
+  </form>
+
+  <h2 class="section-title">История</h2>
+  <form class="form form--inline" method="get" action="/admin/discounts">
+    <label class="field">
+      <span>Фильтр по Telegram ID</span>
+      <input class="input" name="telegram_id" inputmode="numeric" value="{{ filter_id }}">
+    </label>
+    <button class="btn btn-ghost btn-small" type="submit">Показать</button>
+    {% if filter_id %}<a class="nav__link" href="/admin/discounts">Сбросить</a>{% endif %}
+  </form>
+
+  {% if rows %}
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>ID</th><th>Telegram ID</th><th>%</th><th>Причина</th>
+          <th>Срок</th><th>Использована</th><th>Статус</th><th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        <tr>
+          <td>{{ row.id }}</td>
+          <td><code>{{ row.telegram_id }}</code></td>
+          <td>{{ row.percent }}%</td>
+          <td class="wrap">{{ row.reason }}</td>
+          <td>{{ row.expires_at }}</td>
+          <td>{{ row.used_at }}</td>
+          <td><span class="badge badge--{{ row.status_key }}">{{ row.status }}</span></td>
+          <td class="table__actions">
+            {% if row.active %}
+            <form method="post" action="/admin/discounts/{{ row.id }}/use">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <button class="btn btn-ghost btn-small" type="submit">Погасить</button>
+            </form>
+            {% endif %}
+            <form method="post" action="/admin/discounts/{{ row.id }}/delete">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <button class="btn btn-danger btn-small" type="submit">Удалить</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="muted">Скидок нет.</p>
+  {% endif %}
+</section>
+{% endblock %}

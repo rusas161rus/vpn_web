@@ -4,20 +4,38 @@
 {% block page_class %}page-wide{% endblock %}
 
 {% block content %}
-<header class="topbar">
-  <div class="topbar__brand">
-    <img src="{{ url_for('static', path='logo.svg') }}" width="36" height="36" alt="">
-    <span>{{ app_name }}</span>
-  </div>
-  <form method="post" action="/logout">
-    <button class="btn btn-ghost btn-small" type="submit">Выйти</button>
-  </form>
-</header>
+{% include "_nav.html" %}
 
 <section class="card card-wide">
   <h1 class="cabinet__hello">{{ display_name }}</h1>
   <p class="muted">Telegram ID <code>{{ telegram_id }}</code></p>
 
+  <h2 class="section-title">Моя скидка</h2>
+  {% if discount %}
+  <div class="discount">
+    <span class="discount__percent">−{{ discount.percent }}%</span>
+    <div class="discount__body">
+      <strong>{{ discount.reason }}</strong>
+      <span class="muted">Действует до {{ discount.expires }}</span>
+    </div>
+  </div>
+  {% else %}
+  <p class="muted">Активной скидки нет. Скидки выдаёт администратор — они появятся здесь.</p>
+  {% endif %}
+
+  {% if discount_history %}
+  <h2 class="section-title">История скидок</h2>
+  <ul class="list">
+    {% for item in discount_history %}
+    <li class="list__item">
+      <span>{{ item.percent }}% · {{ item.created_at }}</span>
+      <span class="muted">{{ item.status }}{% if item.used_at != "—" %} · {{ item.used_at }}{% endif %}</span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+
+  <h2 class="section-title">Вход в кабинет</h2>
   <dl class="facts">
     <div class="facts__row"><dt>В кабинете с</dt><dd>{{ first_seen_at }}</dd></div>
     <div class="facts__row"><dt>Последняя активность</dt><dd>{{ last_seen_at }}</dd></div>
@@ -26,8 +44,8 @@
   </dl>
 
   <div class="empty">
-    <h2>Разделы появятся дальше</h2>
-    <p>Подписка, устройства и трафик подтянутся из Remnawave на шаге 4.</p>
+    <h2>Подписка и устройства — следующий шаг</h2>
+    <p>Данные подтянутся из Remnawave: трафик, устройства и сервера.</p>
   </div>
 </section>
 {% endblock %}

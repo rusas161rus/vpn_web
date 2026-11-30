@@ -155,7 +155,7 @@ body {
 
 .page-wide {
   width: 100%;
-  max-width: 860px;
+  max-width: 1080px;
   margin: 0 auto;
 }
 
@@ -302,4 +302,282 @@ code {
    иначе «Открыть Telegram вручную» видно раньше времени. */
 [hidden] {
   display: none !important;
+}
+
+/* --- Навигация, админка, таблицы --- */
+
+.nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+}
+
+.nav__link {
+  padding: 6px 2px;
+  border-bottom: 1px solid transparent;
+  color: var(--muted);
+  font-size: 14px;
+  text-decoration: none;
+}
+
+.nav__link:hover {
+  color: var(--text);
+}
+
+.nav__link--active {
+  border-bottom-color: var(--accent);
+  color: var(--text);
+}
+
+.nav form {
+  margin: 0;
+}
+
+.section-title {
+  margin: 32px 0 12px;
+  font-size: 18px;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+  margin-top: 20px;
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.stat__value {
+  font-size: 26px;
+  font-weight: 650;
+}
+
+.stat__label {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+  margin-top: 8px;
+}
+
+.form--inline {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.form--inline .input {
+  min-width: 180px;
+}
+
+.form__grid {
+  display: grid;
+  width: 100%;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 14px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.field--wide {
+  grid-column: 1 / -1;
+}
+
+.input {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.25);
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+}
+
+.input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text);
+  font-size: 15px;
+}
+
+.check input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+
+.flash {
+  margin: 16px 0 0;
+  padding: 12px 14px;
+  border: 1px solid rgba(80, 200, 120, 0.35);
+  border-radius: 10px;
+  background: rgba(80, 200, 120, 0.08);
+  color: #b6f0c8;
+  font-size: 14px;
+}
+
+.flash--error {
+  border-color: rgba(255, 93, 93, 0.35);
+  background: rgba(255, 93, 93, 0.08);
+  color: #ffb3b3;
+}
+
+.table-wrap {
+  margin-top: 12px;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.table th,
+.table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+.table td.wrap {
+  min-width: 220px;
+  white-space: normal;
+}
+
+.table th {
+  color: var(--muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.table tr:last-child td {
+  border-bottom: none;
+}
+
+.table__actions {
+  display: flex;
+  gap: 8px;
+}
+
+.table__actions form {
+  margin: 0;
+}
+
+.badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.badge--active {
+  border-color: rgba(80, 200, 120, 0.5);
+  color: #9fe6b6;
+}
+
+.badge--used {
+  border-color: rgba(79, 140, 255, 0.45);
+  color: #a9c4ff;
+}
+
+.badge--expired {
+  opacity: 0.75;
+}
+
+.btn-danger {
+  margin: 0;
+  border-color: rgba(255, 93, 93, 0.45);
+  background: transparent;
+  color: #ffb3b3;
+}
+
+.btn-danger:hover:not(:disabled) {
+  border-color: var(--danger);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.list__item {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 14px;
+}
+
+.discount {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 12px;
+  padding: 16px;
+  border: 1px solid rgba(79, 140, 255, 0.4);
+  border-radius: 12px;
+  background: rgba(79, 140, 255, 0.08);
+}
+
+.discount__percent {
+  color: #bcd0ff;
+  font-size: 28px;
+  font-weight: 700;
+}
+
+.discount__body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.small {
+  font-size: 13px;
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  white-space: normal;
+  word-break: break-word;
 }

@@ -8,18 +8,13 @@ from typing import Any
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from app.auth import COOKIE_SESSION, current_user
-from app.formatting import to_local
+from app import discounts
+from app.auth import COOKIE_SESSION, current_user, display_name
+from app.formatting import to_local, tolocal_date
 from app.security import token_hash
-from app.templating import templates
+from app.templating import render
 
 router = APIRouter(include_in_schema=False)
-
-
-def _year() -> int:
-    """Год для подвала: считаем по UTC, чтобы не зависеть от пояса сервера."""
-
-    return datetime.now(UTC).year
 
 
 @router.get("/")
@@ -33,46 +28,48 @@ async def index() -> RedirectResponse:
 async def login_page(request: Request) -> HTMLResponse | RedirectResponse:
     """Окно авторизации с логотипом."""
 
-    settings = request.app.state.settings
     if await current_user(request) is not None:
         return RedirectResponse("/cabinet", status_code=303)
 
-    return templates.TemplateResponse(
+    settings = request.app.state.settings
+    return render(
         request,
         "login.html",
-        {
-            "app_name": settings.app_name,
-            "year": _year(),
-            # Кнопка активна только когда в .env есть BOT_USERNAME.
-            "login_ready": bool(settings.bot_username),
-        },
+        # Кнопка активна только когда в .env есть BOT_USERNAME.
+        {"login_ready": bool(settings.bot_username)},
     )
 
 
 @router.get("/cabinet", response_model=None)
 async def cabinet_page(request: Request) -> HTMLResponse | RedirectResponse:
-    """Главная страница кабинета: пока только подтверждение входа."""
+    """Личный кабинет: кто вошёл, его скидки, вход в админку для админа."""
 
     settings = request.app.state.settings
     user = await current_user(request)
     if user is None:
         return RedirectResponse("/login", status_code=303)
 
+    telegram_id = int(user["telegram_id"])
     timezone = settings.display_timezone
-    display_name = _display_name(user)
+    db = request.app.state.db
 
-    return templates.TemplateResponse(
+    active = await discounts.active(db, telegram_id)
+    rows = await discounts.history(db, telegram_id)
+
+    return render(
         request,
         "cabinet.html",
         {
-            "app_name": settings.app_name,
-            "year": _year(),
-            "display_name": display_name,
-            "telegram_id": user["telegram_id"],
+            "active_nav": "cabinet",
+            "display_name": display_name(user),
+            "telegram_id": telegram_id,
             "first_seen_at": to_local(user["first_seen_at"], timezone),
             "last_seen_at": to_local(user["last_seen_at"], timezone),
             "session_started_at": to_local(user["created_at"], timezone),
             "session_expires_at": to_local(user["expires_at"], timezone),
+            "is_admin": settings.is_admin(telegram_id),
+            "discount": _discount_card(active, timezone),
+            "discount_history": [_discount_row(row, timezone) for row in rows],
         },
     )
 
@@ -94,10 +91,42 @@ async def logout(request: Request) -> RedirectResponse:
     return response
 
 
-def _display_name(user: dict[str, Any]) -> str:
-    """Имя в шапке кабинета: @username, иначе «ID 123»."""
+def _discount_card(
+    discount: dict[str, Any] | None,
+    timezone: str,
+) -> dict[str, Any] | None:
+    """Действующая скидка для карточки в кабинете."""
 
-    username = user.get("username")
-    if username:
-        return f"@{username}"
-    return f"ID {user['telegram_id']}"
+    if discount is None:
+        return None
+    return {
+        "percent": discount["percent"],
+        "reason": discount["reason"] or "персональная скидка",
+        "expires": (
+            tolocal_date(discount["expires_at"], timezone)
+            if discount["expires_at"]
+            else "без срока"
+        ),
+    }
+
+
+def _discount_row(row: dict[str, Any], timezone: str) -> dict[str, Any]:
+    """Строка истории скидок в кабинете."""
+
+    used_at = row["used_at"]
+    expires_at = row["expires_at"]
+
+    if used_at is not None:
+        status = "использована"
+    elif expires_at is not None and expires_at <= datetime.now(UTC):
+        status = "истекла"
+    else:
+        status = "действует"
+
+    return {
+        "percent": row["percent"],
+        "created_at": to_local(row["created_at"], timezone),
+        "expires_at": tolocal_date(expires_at, timezone) if expires_at else "бессрочно",
+        "used_at": to_local(used_at, timezone) if used_at else "—",
+        "status": status,
+    }

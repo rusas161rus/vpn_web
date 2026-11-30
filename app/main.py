@@ -18,15 +18,21 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
+from app.admin import router as admin_router
 from app.auth import router as auth_router
+from app.botapi import router as botapi_router
 from app.config import Settings
 from app.db import Database
 from app.logger import setup_logging
+from app.security import CSRF_COOKIE, new_token
 from app.web import router as web_router
 
 logger = logging.getLogger(__name__)
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+# CSRF-токен живёт месяц: он не даёт доступа, только защищает формы.
+CSRF_COOKIE_MAX_AGE = 30 * 24 * 3600
 
 # Заголовки безопасности: один раз на всё приложение, в том числе на 404.
 SECURITY_HEADERS = {
@@ -54,6 +60,37 @@ async def security_headers(
     # Ответы API содержат токены входа — их нельзя кэшировать.
     if request.url.path.startswith("/api/v1"):
         response.headers.setdefault("Cache-Control", "no-store")
+    return response
+
+
+async def csrf_token(
+    request: Request,
+    call_next: Callable[[Request], Awaitable[Response]],
+) -> Response:
+    """Выдать CSRF-токен до отрисовки страницы.
+
+    Токен лежит в HttpOnly-cookie и дублируется скрытым полем формы;
+    при POST значения должны совпасть (двойная отправка).
+    """
+
+    token = request.cookies.get(CSRF_COOKIE) or ""
+    fresh = len(token) != 32
+    if fresh:
+        token = new_token()
+
+    request.state.csrf = token
+    response = await call_next(request)
+
+    if fresh:
+        response.set_cookie(
+            CSRF_COOKIE,
+            token,
+            max_age=CSRF_COOKIE_MAX_AGE,
+            httponly=True,
+            secure=request.app.state.settings.cookie_secure,
+            samesite="lax",
+            path="/",
+        )
     return response
 
 
@@ -92,8 +129,11 @@ def create_app(
 
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
     app.middleware("http")(security_headers)
+    app.middleware("http")(csrf_token)
     app.include_router(web_router)
     app.include_router(auth_router)
+    app.include_router(botapi_router)
+    app.include_router(admin_router)
 
     @app.get("/healthz", include_in_schema=False)
     async def healthz() -> JSONResponse:

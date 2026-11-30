@@ -1,0 +1,299 @@
+"""Админка: доступ, CSRF, скидки, флаги бота и журнал действий."""
+
+from __future__ import annotations
+
+from fastapi.testclient import TestClient
+
+from app.main import create_app
+from conftest import ADMIN_TELEGRAM_ID, FakeDatabase, login, make_settings
+
+BOT_HEADERS = {"Authorization": "Bearer test-bot-token"}
+
+
+def csrf(client: TestClient) -> str:
+    """Открыть страницу админки и забрать CSRF-токен из cookie."""
+
+    client.get("/admin")
+    return client.cookies.get("vpn_csrf") or ""
+
+
+def create_discount(
+    client: TestClient,
+    *,
+    telegram_id: str = str(ADMIN_TELEGRAM_ID),
+    percent: str = "15",
+    reason: str = "Лояльность",
+    expires_at: str = "",
+) -> object:
+    return client.post(
+        "/admin/discounts",
+        data={
+            "csrf": csrf(client),
+            "telegram_id": telegram_id,
+            "percent": percent,
+            "reason": reason,
+            "expires_at": expires_at,
+        },
+        follow_redirects=False,
+    )
+
+
+# --- Доступ ---
+
+
+def test_admin_requires_login(client: TestClient) -> None:
+    response = client.get("/admin", follow_redirects=False)
+
+    assert response.status_code == 303
+    assert response.headers["location"] == "/login"
+
+
+def test_non_admin_is_forbidden(fake_db: FakeDatabase) -> None:
+    app = create_app(  # type: ignore[arg-type]
+        make_settings(admin_telegram_ids="999"),
+        database=fake_db,
+    )
+    with TestClient(app) as client:
+        login(client)
+        response = client.get("/admin")
+
+    assert response.status_code == 403
+    assert "только администраторам" in response.text
+
+
+def test_dashboard_renders(logged_client: TestClient) -> None:
+    response = logged_client.get("/admin")
+
+    assert response.status_code == 200
+    assert "Админка" in response.text
+    assert "Перевыпуск подписки" in response.text
+
+
+# --- Скидки ---
+
+
+def test_create_discount(logged_client: TestClient, fake_db: FakeDatabase) -> None:
+    response = create_discount(logged_client)
+
+    assert response.status_code == 303
+    assert response.headers["location"].startswith("/admin/discounts?ok=created")
+    assert len(fake_db.discounts) == 1
+    assert fake_db.discounts[0]["percent"] == 15
+
+    bot = logged_client.get(
+        f"/api/v1/discounts/by-telegram/{ADMIN_TELEGRAM_ID}",
+        headers=BOT_HEADERS,
+    ).json()
+    assert bot["has_discount"] is True
+    assert bot["percent"] == 15
+
+
+def test_create_discount_requires_csrf(
+    logged_client: TestClient,
+    fake_db: FakeDatabase,
+) -> None:
+    logged_client.get("/admin")
+
+    response = logged_client.post(
+        "/admin/discounts",
+        data={
+            "csrf": "подделка",
+            "telegram_id": str(ADMIN_TELEGRAM_ID),
+            "percent": "15",
+        },
+    )
+
+    assert response.status_code == 403
+    assert fake_db.discounts == []
+
+
+def test_create_discount_validates_percent(
+    logged_client: TestClient,
+    fake_db: FakeDatabase,
+) -> None:
+    response = create_discount(logged_client, percent="150")
+
+    assert response.status_code == 400
+    assert "1 до 100" in response.text
+    assert fake_db.discounts == []
+
+
+def test_create_discount_validates_telegram_id(
+    logged_client: TestClient,
+    fake_db: FakeDatabase,
+) -> None:
+    response = create_discount(logged_client, telegram_id="не число")
+
+    assert response.status_code == 400
+    assert fake_db.discounts == []
+
+
+def test_create_discount_validates_date(
+    logged_client: TestClient,
+    fake_db: FakeDatabase,
+) -> None:
+    response = create_discount(logged_client, expires_at="31.12.2026")
+
+    assert response.status_code == 400
+    assert "2026-12-31" in response.text
+    assert fake_db.discounts == []
+
+
+def test_discount_can_be_created_for_unknown_user(
+    logged_client: TestClient,
+    fake_db: FakeDatabase,
+) -> None:
+    """Скидку выдают и тому, кто ещё не заходил в кабинет."""
+
+    response = create_discount(logged_client, telegram_id="555000111")
+
+    assert response.status_code == 303
+    assert fake_db.discounts[0]["telegram_id"] == 555000111
+
+
+def test_mark_discount_used(
+    logged_client: TestClient,
+    fake_db: FakeDatabase,
+) -> None:
+    fake_db.add_discount(ADMIN_TELEGRAM_ID, 20)
+    discount_id = fake_db.discounts[0]["id"]
+
+    response = logged_client.post(
+        f"/admin/discounts/{discount_id}/use",
+        data={"csrf": csrf(logged_client)},
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    assert response.headers["location"].endswith("ok=used")
+    assert fake_db.discounts[0]["used_at"] is not None
+
+    bot = logged_client.get(
+        f"/api/v1/discounts/by-telegram/{ADMIN_TELEGRAM_ID}",
+        headers=BOT_HEADERS,
+    ).json()
+    assert bot["has_discount"] is False
+
+
+def test_mark_used_twice_reports_nothing(
+    logged_client: TestClient,
+    fake_db: FakeDatabase,
+) -> None:
+    fake_db.add_discount(ADMIN_TELEGRAM_ID, 20, used=True)
+
+    response = logged_client.post(
+        f"/admin/discounts/{fake_db.discounts[0]['id']}/use",
+        data={"csrf": csrf(logged_client)},
+        follow_redirects=False,
+    )
+
+    assert response.headers["location"].endswith("ok=nothing")
+
+
+def test_delete_discount(logged_client: TestClient, fake_db: FakeDatabase) -> None:
+    fake_db.add_discount(ADMIN_TELEGRAM_ID, 20)
+
+    response = logged_client.post(
+        f"/admin/discounts/{fake_db.discounts[0]['id']}/delete",
+        data={"csrf": csrf(logged_client)},
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    assert fake_db.discounts == []
+
+
+def test_discounts_page_filters_by_telegram_id(
+    logged_client: TestClient,
+    fake_db: FakeDatabase,
+) -> None:
+    fake_db.add_discount(ADMIN_TELEGRAM_ID, 10, reason="свой")
+    fake_db.add_discount(555000111, 20, reason="чужой")
+
+    page = logged_client.get(f"/admin/discounts?telegram_id={ADMIN_TELEGRAM_ID}")
+
+    assert page.status_code == 200
+    assert "свой" in page.text
+    assert "чужой" not in page.text
+
+
+def test_cabinet_shows_active_discount(
+    logged_client: TestClient,
+    fake_db: FakeDatabase,
+) -> None:
+    fake_db.add_discount(ADMIN_TELEGRAM_ID, 25, reason="Лояльность")
+
+    page = logged_client.get("/cabinet")
+
+    assert page.status_code == 200
+    assert "25%" in page.text
+    assert "Лояльность" in page.text
+
+
+# --- Флаги бота ---
+
+
+def test_flags_are_saved(logged_client: TestClient, fake_db: FakeDatabase) -> None:
+    response = logged_client.post(
+        "/admin/flags",
+        data={"csrf": csrf(logged_client), "device_monitor": "1"},
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    assert response.headers["location"].endswith("ok=flags")
+
+    config = logged_client.get("/api/v1/bot/config", headers=BOT_HEADERS).json()
+    assert config["flags"] == {"reissue": False, "device_monitor": True}
+    assert config["maintenance"] is False
+    assert config["updated_at"] is not None
+
+
+def test_maintenance_is_saved(
+    logged_client: TestClient,
+    fake_db: FakeDatabase,
+) -> None:
+    response = logged_client.post(
+        "/admin/flags",
+        data={
+            "csrf": csrf(logged_client),
+            "reissue": "1",
+            "device_monitor": "1",
+            "maintenance": "1",
+        },
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    config = logged_client.get("/api/v1/bot/config", headers=BOT_HEADERS).json()
+    assert config["maintenance"] is True
+
+
+def test_flags_require_csrf(logged_client: TestClient) -> None:
+    logged_client.get("/admin")
+
+    response = logged_client.post("/admin/flags", data={"reissue": "1"})
+
+    assert response.status_code == 403
+
+
+# --- Журнал ---
+
+
+def test_actions_are_audited(
+    logged_client: TestClient,
+    fake_db: FakeDatabase,
+) -> None:
+    create_discount(logged_client)
+    logged_client.post(
+        "/admin/flags",
+        data={"csrf": csrf(logged_client), "reissue": "1", "device_monitor": "1"},
+        follow_redirects=False,
+    )
+
+    actions = [entry["action"] for entry in fake_db.audit]
+    assert actions == ["discount.create", "bot.flags"]
+    assert fake_db.audit[0]["admin_telegram_id"] == ADMIN_TELEGRAM_ID
+
+    page = logged_client.get("/admin")
+    assert "discount.create" in page.text

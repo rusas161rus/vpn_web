@@ -9,6 +9,10 @@ from __future__ import annotations
 import hashlib
 import secrets
 
+# Cookie с CSRF-токеном: значение дублируется в скрытом поле формы,
+# они должны совпасть — чужая страница не сможет отправить форму за нас.
+CSRF_COOKIE = "vpn_csrf"
+
 
 def new_token(nbytes: int = 16) -> str:
     """Случайный токен hex: 16 байт → 32 символа."""

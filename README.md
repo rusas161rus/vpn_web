@@ -1,7 +1,7 @@
 # vpn_web — кабинет VPN-сервиса
 
-Веб-приложение для клиентов VPN и админки: вход через Telegram, подписка,
-устройства, трафик, скидки, сервера. Отдельный сервис: своя база, своя
+Веб-приложение для клиентов VPN и админки: вход через Telegram, скидки,
+подписка, устройства, трафик, сервера. Отдельный сервис: своя база, своя
 сеть, связь с ботом и Remnawave только по HTTP.
 
 Стек: Python 3.12, FastAPI, Jinja2 + HTMX (без сборки фронтенда), asyncpg,
@@ -12,42 +12,56 @@ Nginx Proxy Manager (TLS и домен на нём, в compose его нет).
 
 | Файл | Что делает |
 |---|---|
-| [app/main.py](app/main.py) | Сборка приложения, заголовки безопасности, `/healthz`, запуск uvicorn |
+| [app/main.py](app/main.py) | Сборка приложения, заголовки безопасности, CSRF, `/healthz` |
 | [app/config.py](app/config.py) | Все настройки из `.env` в одном объекте |
-| [app/db.py](app/db.py) | Пул asyncpg, миграции под advisory lock, SQL сессий |
+| [app/db.py](app/db.py) | Пул asyncpg, миграции под advisory lock, сессии |
 | [app/auth.py](app/auth.py) | Вход: `start`, `status`, `confirm`, cookie-сессия |
 | [app/api.py](app/api.py) | Формат ошибок API и проверка Bearer-токена бота |
-| [app/security.py](app/security.py) | Токены и их sha256 |
+| [app/security.py](app/security.py) | Токены, sha256, имя cookie CSRF |
 | [app/ratelimit.py](app/ratelimit.py) | Ограничитель попыток входа |
+| [app/discounts.py](app/discounts.py) | Действующая скидка, выдача, отметка использования |
+| [app/botconfig.py](app/botconfig.py) | Флаги бота и последний пульс |
+| [app/botapi.py](app/botapi.py) | `/api/v1/discounts`, `/bot/config`, `/bot/heartbeat` |
+| [app/admin.py](app/admin.py) | Админка: скидки, флаги, пульс, журнал |
+| [app/audit.py](app/audit.py) | Журнал действий администраторов |
 | [app/web.py](app/web.py) | Страницы: `/login`, `/cabinet`, `/logout` |
-| [app/formatting.py](app/formatting.py) | UTC из БД → местное время |
-| [app/templating.py](app/templating.py) | Общий объект Jinja2 |
+| [app/formatting.py](app/formatting.py) | UTC ↔ местное время, ISO 8601 |
+| [app/templating.py](app/templating.py) | Общий рендер Jinja2 (CSRF, название, год) |
 | [app/logger.py](app/logger.py) | Логи в stdout контейнера |
 | [app/healthcheck.py](app/healthcheck.py) | Проба БД для HEALTHCHECK |
 | [app/migrations/0001_core.sql](app/migrations/0001_core.sql) | users, login_sessions, cabinet_sessions, bot_config, bot_heartbeat, admin_audit |
+| [app/migrations/0002_discounts.sql](app/migrations/0002_discounts.sql) | discounts |
 | [app/templates/login.html](app/templates/login.html) | Окно авторизации с логотипом |
-| [app/templates/cabinet.html](app/templates/cabinet.html) | Кабинет после входа |
-| [app/static/login.js](app/static/login.js) | Кнопка входа: deep link и ожидание подтверждения |
-| [app/static/app.css](app/static/app.css) | Стили (тёмная тема) |
-| [app/static/logo.svg](app/static/logo.svg) | Логотип-заглушка, заменяется своим |
+| [app/templates/cabinet.html](app/templates/cabinet.html) | Кабинет: скидка, история, сессия |
+| [app/templates/admin_dashboard.html](app/templates/admin_dashboard.html) | Сводка, флаги бота, пульс, журнал |
+| [app/templates/admin_discounts.html](app/templates/admin_discounts.html) | Выдача скидок и таблица |
+| [app/static/login.js](app/static/login.js) | Deep link в новой вкладке, ожидание статуса |
 | [deploy/docker-compose.yml](deploy/docker-compose.yml) | web + PostgreSQL, порт для Nginx Proxy Manager |
 | [deploy/.env.example](deploy/.env.example) | Шаблон настроек сервера |
 | [.github/workflows/ci.yml](.github/workflows/ci.yml) | lint, типы, тесты, образ в GHCR |
 
-## Вход через Telegram
+## Web API для бота
 
-```
-браузер ──POST /api/v1/auth/telegram/start──► web: token + deep_link
-браузер ──открывает https://t.me/<bot>?start=web_<token>
-бот      ──POST /api/v1/auth/telegram/confirm (Bearer)──► web: status=confirmed
-браузер ──GET /api/v1/auth/telegram/status──► web: cookie сессии + /cabinet
-```
+Все ручки закрыты `Authorization: Bearer <WEB_API_TOKEN>` (пустой токен —
+`503`, неверный — `401`).
 
-- токен одноразовый, живёт 5 минут, в базе только `sha256(token)`;
-- токен привязан к cookie браузера (`vpn_browser`), чужой браузер не заберёт сессию;
-- `/auth/telegram/start` — не больше 10 запросов в минуту с IP;
-- cookie сессии `HttpOnly`, `Secure`, `SameSite=Lax`, срок — `SESSION_TTL_HOURS`;
-- токен бота на веб не попадает: бот подтверждает вход своим `WEB_API_TOKEN`.
+| Метод | Путь | Назначение |
+|---|---|---|
+| GET | `/api/v1/discounts/by-telegram/{id}` | максимальная действующая скидка |
+| GET | `/api/v1/bot/config` | флаги `reissue`, `device_monitor`, `maintenance` |
+| POST | `/api/v1/bot/heartbeat` | пульс бота (204) |
+
+Скидка действует, пока `used_at IS NULL` и не истёк `expires_at`. Админ
+отмечает использование вручную — после этого бот скидку не видит.
+Флаги бот опрашивает раз в минуту (при ошибке работает со старыми
+значениями), пульс отправляет раз в 5 минут.
+
+## Админка
+
+`/admin` доступна только Telegram ID из `ADMIN_TELEGRAM_IDS`; отдельного
+пароля нет — вход тот же, через бота. Внутри: счётчики, флаги бота,
+последний пульс, журнал действий, выдача и погашение скидок.
+Формы защищены CSRF-токеном (двойная отправка: cookie + скрытое поле).
 
 ## Локальный запуск
 
@@ -55,14 +69,14 @@ Nginx Proxy Manager (TLS и домен на нём, в compose его нет).
 python -m venv .venv
 .venv\Scripts\activate          # Windows
 pip install -r requirements-dev.txt
-copy deploy\.env.example .env   # заполнить DB_PASSWORD и BOT_USERNAME
+copy deploy\.env.example .env   # заполнить DB_PASSWORD, BOT_USERNAME, ADMIN_TELEGRAM_IDS
 uvicorn app.main:create_app --factory --reload
 ```
 
 Приложение поднимется на <http://127.0.0.1:8000>, форма входа — `/login`.
-Без `BOT_USERNAME` кнопка входа выключена — это подсказка, что вход не настроен.
-Для локальной проверки по http поставьте `COOKIE_SECURE=false`, иначе браузер
-не сохранит cookie сессии. `/docs` выключен по умолчанию (`DOCS_ENABLED=true`).
+Без `BOT_USERNAME` кнопка входа выключена. Для локальной проверки по http
+поставьте `COOKIE_SECURE=false`, иначе браузер не сохранит cookie сессии.
+`/docs` выключен по умолчанию (`DOCS_ENABLED=true`).
 
 Проверки перед коммитом:
 
@@ -72,6 +86,9 @@ ruff format --check app tests
 mypy app
 pytest -q
 ```
+
+SQL проверяется парсером PostgreSQL (`pglast`) — см. `tests/test_sql.py`:
+это ловит ошибки вроде зарезервированного слова `user` без запуска базы.
 
 ## Развёртывание
 
@@ -95,7 +112,7 @@ forward на IP сервера (или `host.docker.internal`), порт `8000`.
 ## План по шагам
 
 1. **Каркас** — приложение, БД, миграции, `/healthz`, форма входа, Docker, CI. *Готово.*
-2. **Вход через Telegram** — deep link, `confirm` от бота, cookie-сессия. *Готово* (веб и бот).
-3. **Web API для бота** — скидки, флаги, пульс.
-4. **Кабинет** — подписка, устройства, трафик по дням, сервера.
-5. **Админка** — скидки, касса, хостинги, админы, онлайн-пользователи.
+2. **Вход через Telegram** — deep link, `confirm` от бота, cookie-сессия. *Готово.*
+3. **Web API для бота** — скидки, флаги, пульс, админка. *Готово* (веб и бот).
+4. **Кабинет** — подписка, устройства, трафик по дням, сервера из Remnawave.
+5. **Админка** — касса, хостинги, админы, онлайн-пользователи, мониторинг.

@@ -3,6 +3,8 @@
 Зачем: тесты на заглушке не выполняют SQL, поэтому опечатка в запросе
 (например, псевдоним `user` — зарезервированное слово) всплывает только
 на сервере. pglast — это настоящий парсер PostgreSQL в Python.
+
+Проверяются все модули `app/`: SQL живёт не только в db.py.
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ from pglast import parse_sql
 from pglast.parser import ParseError
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
+MODULES = sorted(APP_DIR.glob("*.py"))
 SQL_START = re.compile(r"^\s*(SELECT|WITH|INSERT|UPDATE|DELETE)\b", re.IGNORECASE)
 
 
@@ -48,15 +51,24 @@ def sql_statements(path: Path) -> list[str]:
     ]
 
 
-def test_queries_in_db_module_parse() -> None:
-    statements = sql_statements(APP_DIR / "db.py")
-    assert statements, "в app/db.py не найдено SQL-запросов"
+@pytest.mark.parametrize("path", MODULES, ids=lambda path: path.name)
+def test_module_queries_parse(path: Path) -> None:
+    statements = sql_statements(path)
+    if not statements:
+        pytest.skip("в модуле нет SQL")
 
     for sql in statements:
         try:
             parse_sql(sql)
         except ParseError as exc:
-            pytest.fail(f"SQL не разбирается: {exc}\n\n{sql}")
+            pytest.fail(f"{path.name}: {exc}\n\n{sql}")
+
+
+def test_sql_is_found_in_expected_modules() -> None:
+    """Если SQL перестанет находиться, тест выше станет пустым и бесполезным."""
+
+    for name in ("db.py", "discounts.py", "botconfig.py", "audit.py", "admin.py"):
+        assert sql_statements(APP_DIR / name), f"в {name} не найдено SQL"
 
 
 @pytest.mark.parametrize(
