@@ -162,6 +162,19 @@ async def series_for_users(
             logger.warning("Remnawave: статистика трафика недоступна: %s", exc)
         else:
             if sum(point["bytes"] for point in points) > 0:
+                # Панель режет сутки по UTC: текущие сутки МСК у неё пустые
+                # до 03:00. Дополняем сегодняшний день нашими снимками (МСК),
+                # иначе клиент видит ноль вместо свежего трафика.
+                if timezone != "UTC" and points:
+                    today_sample = await series(db, user_ids, 1, timezone)
+                    if today_sample and today_sample[-1]["day"] == points[-1]["day"]:
+                        points[-1] = {
+                            "day": points[-1]["day"],
+                            "bytes": max(
+                                points[-1]["bytes"],
+                                today_sample[-1]["bytes"],
+                            ),
+                        }
                 return points
 
     return await series(db, user_ids, days, timezone)

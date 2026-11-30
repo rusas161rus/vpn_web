@@ -176,6 +176,7 @@ async def cabinet_page(
 
     traffic_rows: list[dict[str, Any]] = []
     traffic_total = 0
+    traffic_max = 1
     if subscriptions:
         points = await traffic.series_for_users(
             db,
@@ -184,20 +185,7 @@ async def cabinet_page(
             settings.traffic_days,
             timezone,
         )
-        peak = max((point["bytes"] for point in points), default=0)
-        # Сверху — сегодня, ниже — вчера и дальше: так привычнее читать.
-        traffic_rows = [
-            {
-                "date": point["day"].strftime("%d.%m"),
-                "bytes": point["bytes"],
-                "human": human_bytes(point["bytes"]),
-            }
-            for point in reversed(points)
-        ]
-        traffic_total = sum(point["bytes"] for point in points)
-        traffic_max = peak or 1
-    else:
-        traffic_max = 1
+        traffic_rows, traffic_total, traffic_max = _traffic_rows(points)
 
     active = await discounts.active(db, telegram_id)
     manual_rows = await discounts.history(db, telegram_id)
@@ -363,6 +351,44 @@ async def cabinet_nodes(request: Request) -> Response:
     )
 
 
+@router.get("/cabinet/traffic.json", response_model=None)
+async def cabinet_traffic(request: Request) -> Response:
+    """JSON для живого графика трафика: страница обновляет его раз в минуту."""
+
+    user = await current_user(request)
+    if user is None:
+        return JSONResponse({"error": "unauthorized"}, status_code=401)
+
+    settings = request.app.state.settings
+    db = request.app.state.db
+    panel = request.app.state.remnawave
+    telegram_id = int(user["telegram_id"])
+    timezone = settings.display_timezone
+
+    points: list[dict[str, Any]] = []
+    if panel.enabled:
+        try:
+            subscriptions = await panel.users_by_telegram_id(telegram_id)
+        except RemnawaveError as exc:
+            logger.warning("Remnawave: подписки недоступны: %s", exc)
+            subscriptions = []
+        ids = [int(item.get("id") or 0) for item in subscriptions]
+        if ids:
+            points = await traffic.series_for_users(
+                db,
+                panel,
+                ids,
+                settings.traffic_days,
+                timezone,
+            )
+
+    rows, total, peak = _traffic_rows(points)
+    return JSONResponse(
+        {"rows": rows, "total": human_bytes(total), "max": peak},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 @router.post("/logout")
 async def logout(request: Request) -> RedirectResponse:
     """Выйти: удалить сессию в БД и cookie.
@@ -484,6 +510,24 @@ def _discount_card(
             else "без срока"
         ),
     }
+
+
+def _traffic_rows(
+    points: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], int, int]:
+    """Точки графика → строки таблицы (сверху сегодня), сумма и максимум."""
+
+    peak = max((point["bytes"] for point in points), default=0)
+    rows = [
+        {
+            "iso": point["day"].isoformat(),
+            "date": point["day"].strftime("%d.%m"),
+            "bytes": point["bytes"],
+            "human": human_bytes(point["bytes"]),
+        }
+        for point in reversed(points)
+    ]
+    return rows, sum(point["bytes"] for point in points), peak or 1
 
 
 def _usage_row(row: dict[str, Any], timezone: str) -> dict[str, Any]:

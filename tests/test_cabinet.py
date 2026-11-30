@@ -264,3 +264,27 @@ def test_cabinet_shows_invited_people(fake_db: FakeDatabase) -> None:
     assert "Иван" in page.text
     assert "Telegram ID 555000111" in page.text
     assert "подписка friend_sub" in page.text
+
+
+def test_cabinet_traffic_json() -> None:
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    db = FakeDatabase()
+    today = datetime.now(ZoneInfo("Europe/Moscow")).date()
+    db.traffic_daily = [{"remnawave_user_id": 7, "day": today, "bytes": 1024**3}]
+
+    with cabinet_client(FakePanel(), db) as client:
+        response = client.get("/cabinet/traffic.json")
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["rows"][0]["iso"] == today.isoformat()
+    assert data["rows"][0]["human"] == "1.00 ГБ"
+    assert data["total"] == "1.00 ГБ"
+
+
+def test_cabinet_traffic_json_requires_login(client: TestClient) -> None:
+    response = client.get("/cabinet/traffic.json")
+
+    assert response.status_code == 401

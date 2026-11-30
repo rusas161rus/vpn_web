@@ -203,3 +203,27 @@ def test_empty_panel_report_falls_back_to_samples(fake_db: FakeDatabase) -> None
     )
 
     assert points[-1]["bytes"] == 700
+
+
+def test_today_is_patched_with_samples(fake_db: FakeDatabase) -> None:
+    """Панель считает дни по UTC: до 03:00 МСК сегодняшний день у неё пуст."""
+
+    current = today()
+    fake_db.traffic_daily = [{"remnawave_user_id": 7, "day": current, "bytes": 700}]
+    panel = BandwidthPanel({"categories": [current.isoformat()], "sparklineData": [0]})
+
+    points = asyncio.run(traffic.series_for_users(fake_db, panel, [7], 1, MSK))
+
+    assert points[-1]["bytes"] == 700
+
+
+def test_panel_value_wins_when_bigger(fake_db: FakeDatabase) -> None:
+    current = today()
+    fake_db.traffic_daily = [{"remnawave_user_id": 7, "day": current, "bytes": 700}]
+    panel = BandwidthPanel(
+        {"categories": [current.isoformat()], "sparklineData": [900]}
+    )
+
+    points = asyncio.run(traffic.series_for_users(fake_db, panel, [7], 1, MSK))
+
+    assert points[-1]["bytes"] == 900

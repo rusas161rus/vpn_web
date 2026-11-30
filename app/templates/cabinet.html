@@ -97,15 +97,15 @@
   {% if traffic_rows and not traffic_empty %}
   <h2 class="section-title">Трафик по дням</h2>
   <p class="muted small">
-    Всего за {{ traffic_days }} дней: <strong>{{ traffic_total }}</strong>.
+    Всего за {{ traffic_days }} дней: <strong data-traffic-total>{{ traffic_total }}</strong>.
     Данные из панели, сегодняшний день ещё растёт.
   </p>
   <div class="traffic">
     {% for row in traffic_rows %}
-    <div class="traffic__row">
+    <div class="traffic__row" data-traffic-day="{{ row.iso }}">
       <span class="traffic__day">{{ row.date }}</span>
       <progress class="usage traffic__bar" max="{{ traffic_max }}" value="{{ row.bytes }}"></progress>
-      <span class="traffic__value">{{ row.human }}</span>
+      <span class="traffic__value" data-traffic-value>{{ row.human }}</span>
     </div>
     {% endfor %}
   </div>
