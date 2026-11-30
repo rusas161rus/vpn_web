@@ -237,19 +237,28 @@ async def referrals_for(
     return [dict(row) for row in rows]
 
 
-async def recent(db: Database, limit: int = 50) -> list[dict[str, Any]]:
-    """Текущие приглашения, которые ещё не пошли в скидку."""
+async def recent(
+    db: Database,
+    limit: int = 50,
+    include_redeemed: bool = False,
+) -> list[dict[str, Any]]:
+    """Приглашения: текущие или вместе с уже учтёнными в скидке.
+
+    История показывает и погашенные приглашения — иначе после «Использована»
+    пропадали бы данные приглашённого.
+    """
 
     rows = await db.fetch(
         """
         SELECT id, referrer_telegram_id, invited_telegram_id,
-               invited_name, created_at
+               invited_name, created_at, redeemed_at
           FROM referrals
-         WHERE redeemed_at IS NULL
+         WHERE redeemed_at IS NULL OR $2::boolean
          ORDER BY id DESC
          LIMIT $1
         """,
         limit,
+        include_redeemed,
     )
     return [dict(row) for row in rows]
 

@@ -197,10 +197,12 @@
           <td class="cell-note">{{ row.basis }}</td>
           <td class="table__actions">
             {% if row.kind_key == 'referral' %}
+            {% if row.deletable %}
             <form method="post" action="/admin/discounts/referrals/{{ row.id }}/delete">
               <input type="hidden" name="csrf" value="{{ csrf }}">
               <button class="btn btn-danger btn-small" type="submit">Удалить</button>
             </form>
+            {% endif %}
             {% elif row.kind_key == 'manual' %}
             {% if row.active %}
             <form method="post" action="/admin/discounts/{{ row.id }}/use">

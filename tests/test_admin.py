@@ -629,3 +629,31 @@ def test_history_shows_both_subscriptions(fake_db: FakeDatabase) -> None:
     assert "friend_sub · id 57" in page.text
     assert "Приглашённый" in page.text
     assert "Комментарий" in page.text
+
+
+def test_used_discount_keeps_invited_data(fake_db: FakeDatabase) -> None:
+    fake_db.add_referral(
+        ADMIN_TELEGRAM_ID,
+        count=1,
+        invited_name="Иван",
+        invited_telegram_id=555000111,
+    )
+    app = create_app(  # type: ignore[arg-type]
+        make_settings(),
+        database=fake_db,
+        remnawave=PanelWithSubscriptions(),
+    )
+
+    with TestClient(app) as client:
+        login(client)
+        client.post(
+            f"/admin/discounts/loyalty/{ADMIN_TELEGRAM_ID}/use",
+            data={"csrf": csrf(client)},
+        )
+        page = client.get("/admin/discounts")
+
+    # Приглашение остаётся в истории с данными приглашённого.
+    assert "friend_sub · id 57" in page.text
+    assert "использована" in page.text
+    # И погашенное приглашение больше не удаляют — оно уже история.
+    assert "/admin/discounts/referrals/1/delete" not in page.text

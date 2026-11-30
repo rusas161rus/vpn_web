@@ -676,7 +676,7 @@ async def _render_discounts(
     filter_id = _to_int(telegram_id) or None
     config = await loyalty.settings(db)
     manual = await discounts.list_all(db, limit=200, telegram_id=filter_id)
-    referrals = await loyalty.recent(db, limit=200)
+    referrals = await loyalty.recent(db, limit=200, include_redeemed=True)
     usages = await loyalty.usages(db, limit=200)
     summary = await _summary(db, config, limit=500)
     subscriptions = await _subscription_index(request)
@@ -903,6 +903,7 @@ def _history(
         invited = row["invited_name"] or (
             f"ID {row['invited_telegram_id']}" if row["invited_telegram_id"] else "—"
         )
+        redeemed = row["redeemed_at"] is not None
         events.append(
             {
                 "created": row["created_at"],
@@ -913,8 +914,9 @@ def _history(
                 "basis": invited,
                 "invited_telegram_id": row["invited_telegram_id"],
                 "invited_name": row["invited_name"],
-                "status": "действует",
-                "status_key": "active",
+                "status": "использована" if redeemed else "действует",
+                "status_key": "used" if redeemed else "active",
+                "deletable": not redeemed,
                 "id": row["id"],
                 "active": False,
             }

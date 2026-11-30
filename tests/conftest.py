@@ -230,8 +230,13 @@ class FakeDatabase:
         if "FROM referrals" in sql and "GROUP BY" in sql:
             return self._referral_summary(int(args[0]))
         if "FROM referrals" in sql:
-            active = [row for row in self.referrals if not row["redeemed_at"]]
-            return list(reversed(active))[: int(args[0])]
+            include_redeemed = bool(args[1]) if len(args) > 1 else False
+            rows = [
+                row
+                for row in self.referrals
+                if include_redeemed or not row["redeemed_at"]
+            ]
+            return list(reversed(rows))[: int(args[0])]
         if "FROM traffic_daily" in sql:
             return self._traffic_points(set(args[0]), args[1])
         if "FROM traffic_state" in sql:
