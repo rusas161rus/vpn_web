@@ -425,8 +425,9 @@ async def _render(
                 "income": money(totals["income"]),
                 "expense": money(totals["expense"]),
                 "balance": money(totals["balance"]),
-                "income_month": money(totals["income_month"]),
-                "expense_month": money(totals["expense_month"]),
+                "income_avg": money(totals["income_avg"]),
+                "expense_avg": money(totals["expense_avg"]),
+                "months": totals["months"],
             },
             "operations": [
                 {

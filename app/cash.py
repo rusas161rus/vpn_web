@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from app.db import Database
@@ -119,33 +119,42 @@ async def count_transactions(db: Database) -> int:
     return int(value or 0)
 
 
-async def totals(db: Database) -> dict[str, Decimal]:
-    """Итоги: за всё время, за текущий месяц и остаток."""
+async def totals(db: Database) -> dict[str, Any]:
+    """Итоги: за всё время, в среднем за месяц и остаток.
+
+    Среднее — это сумма за всё время, делённая на число месяцев, в которых
+    были операции. Так цифра не зависит от того, полный месяц или только
+    начался, и не показывает «пиковый» месяц.
+    """
 
     row = await db.fetchrow(
         """
         SELECT coalesce(sum(amount) FILTER (WHERE kind = 'income'), 0) AS income,
                coalesce(sum(amount) FILTER (WHERE kind = 'expense'), 0) AS expense,
-               coalesce(sum(amount) FILTER (
-                   WHERE kind = 'income'
-                     AND occurred_on >= date_trunc('month', current_date)
-               ), 0) AS income_month,
-               coalesce(sum(amount) FILTER (
-                   WHERE kind = 'expense'
-                     AND occurred_on >= date_trunc('month', current_date)
-               ), 0) AS expense_month
+               count(DISTINCT date_trunc('month', occurred_on)) AS months
           FROM cash_transactions
         """
     )
 
     income = Decimal(str(row["income"])) if row else Decimal("0")
     expense = Decimal(str(row["expense"])) if row else Decimal("0")
+    months = int(row["months"]) if row else 0
+    if months:
+        income_avg = (income / months).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        expense_avg = (expense / months).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+    else:
+        income_avg = Decimal("0.00")
+        expense_avg = Decimal("0.00")
+
     return {
         "income": income,
         "expense": expense,
         "balance": income - expense,
-        "income_month": Decimal(str(row["income_month"])) if row else Decimal("0"),
-        "expense_month": Decimal(str(row["expense_month"])) if row else Decimal("0"),
+        "income_avg": income_avg,
+        "expense_avg": expense_avg,
+        "months": months,
     }
 
 

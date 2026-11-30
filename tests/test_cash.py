@@ -6,6 +6,7 @@ tests/test_sql.py, а на сервере они уже работают с на
 
 from __future__ import annotations
 
+import asyncio
 from datetime import date
 from decimal import Decimal
 from typing import Any
@@ -28,13 +29,14 @@ def cash_stubs(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
     captured: dict[str, Any] = {}
 
-    async def totals(db: Any) -> dict[str, Decimal]:
+    async def totals(db: Any) -> dict[str, Any]:
         return {
             "income": Decimal("5000"),
             "expense": Decimal("1000"),
             "balance": Decimal("4000"),
-            "income_month": Decimal("2000"),
-            "expense_month": Decimal("500"),
+            "income_avg": Decimal("2000"),
+            "expense_avg": Decimal("500"),
+            "months": 2,
         }
 
     async def transactions(
@@ -357,3 +359,33 @@ def test_operations_are_after_hostings(
     page = logged_client.get("/admin/cash")
 
     assert page.text.index("Хостинги") < page.text.index('section-title">Операции')
+
+
+def test_totals_average_per_month() -> None:
+    """Среднее за месяц — сумма за всё время ÷ число месяцев с операциями."""
+
+    class Db:
+        async def fetchrow(self, sql: str, *args: Any) -> dict[str, Any]:
+            return {"income": Decimal("6000"), "expense": Decimal("3000"), "months": 3}
+
+    result = asyncio.run(cash.totals(Db()))  # type: ignore[arg-type]
+
+    assert result["income"] == Decimal("6000")
+    assert result["balance"] == Decimal("3000")
+    assert result["income_avg"] == Decimal("2000.00")
+    assert result["expense_avg"] == Decimal("1000.00")
+    assert result["months"] == 3
+
+
+def test_totals_without_operations() -> None:
+    """Пустая касса: никаких делений на ноль."""
+
+    class Db:
+        async def fetchrow(self, sql: str, *args: Any) -> dict[str, Any]:
+            return {"income": 0, "expense": 0, "months": 0}
+
+    result = asyncio.run(cash.totals(Db()))  # type: ignore[arg-type]
+
+    assert result["income_avg"] == Decimal("0.00")
+    assert result["expense_avg"] == Decimal("0.00")
+    assert result["balance"] == Decimal("0")
