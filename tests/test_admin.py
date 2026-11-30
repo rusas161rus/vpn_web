@@ -316,3 +316,39 @@ def test_navigation_order(logged_client: TestClient) -> None:
     discounts = page.index('href="/admin/discounts"')
 
     assert cabinet < admin < discounts
+
+
+def test_loyalty_tab_redirects_to_discounts(logged_client: TestClient) -> None:
+    """Отдельной вкладки «Лояльность» больше нет — она часть «Скидок»."""
+
+    response = logged_client.get("/admin/loyalty", follow_redirects=False)
+
+    assert response.status_code == 303
+    assert response.headers["location"] == "/admin/discounts"
+
+
+def test_history_merges_manual_and_referrals(
+    logged_client: TestClient,
+    fake_db: FakeDatabase,
+) -> None:
+    fake_db.add_discount(ADMIN_TELEGRAM_ID, 15, reason="Ручная")
+    fake_db.add_referral(ADMIN_TELEGRAM_ID, count=1)
+
+    page = logged_client.get("/admin/discounts")
+
+    assert "ручная" in page.text
+    assert "приглашение" in page.text
+    assert "+10%" in page.text
+
+
+def test_summary_shows_both_sources(
+    logged_client: TestClient,
+    fake_db: FakeDatabase,
+) -> None:
+    fake_db.add_referral(ADMIN_TELEGRAM_ID, count=2)  # 20%
+    fake_db.add_discount(ADMIN_TELEGRAM_ID, 50)
+
+    page = logged_client.get("/admin/discounts")
+
+    assert "−20%" in page.text  # за друзей
+    assert "−50%" in page.text  # итого — берём большую

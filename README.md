@@ -26,8 +26,7 @@ Nginx Proxy Manager (TLS и домен на нём, в compose его нет).
 | [app/cache.py](app/cache.py) | TTL-кэш ответов панели (60 секунд) |
 | [app/botconfig.py](app/botconfig.py) | Флаги бота и последний пульс |
 | [app/botapi.py](app/botapi.py) | `/api/v1/discounts`, `/bot/config`, `/bot/heartbeat` |
-| [app/admin.py](app/admin.py) | Админка: скидки, флаги, пульс, журнал |
-| [app/admin_loyalty.py](app/admin_loyalty.py) | Лояльность: параметры и приглашённые |
+| [app/admin.py](app/admin.py) | Админка: скидки и лояльность одной страницей, флаги, пульс, журнал |
 | [app/admin_cash.py](app/admin_cash.py) | Касса: операции и хостинги |
 | [app/audit.py](app/audit.py) | Журнал действий администраторов |
 | [app/web.py](app/web.py) | Страницы: `/login`, `/cabinet`, `/logout` |
@@ -66,10 +65,10 @@ Nginx Proxy Manager (TLS и домен на нём, в compose его нет).
 
 `/admin` доступна только Telegram ID из `ADMIN_TELEGRAM_IDS`; отдельного
 пароля нет — вход тот же, через бота. Разделы: сводка и флаги бота,
-`/admin/discounts` — ручные скидки, `/admin/loyalty` — приглашённые
-(скидка = процент × человек, процент настраивается), `/admin/cash` —
-касса и хостинги. Формы защищены CSRF-токеном (двойная отправка:
-cookie + скрытое поле), все действия пишутся в `admin_audit`.
+`/admin/discounts` — все скидки (параметры лояльности, процент за
+приглашённого, ручные скидки, приглашённые, сводка и общая история),
+`/admin/cash` — касса и хостинги. Формы защищены CSRF-токеном (двойная
+отправка: cookie + скрытое поле), все действия пишутся в `admin_audit`.
 
 Две программы скидок не складываются: клиенту достаётся большая из
 ручной и реферальной. Иначе 15% из админки и 80% за друзей превратились

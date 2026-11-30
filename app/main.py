@@ -20,7 +20,6 @@ from pydantic import ValidationError
 
 from app.admin import router as admin_router
 from app.admin_cash import router as admin_cash_router
-from app.admin_loyalty import router as admin_loyalty_router
 from app.auth import router as auth_router
 from app.botapi import router as botapi_router
 from app.config import Settings
@@ -144,7 +143,6 @@ def create_app(
     app.include_router(auth_router)
     app.include_router(botapi_router)
     app.include_router(admin_router)
-    app.include_router(admin_loyalty_router)
     app.include_router(admin_cash_router)
 
     @app.get("/healthz", include_in_schema=False)

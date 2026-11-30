@@ -8,14 +8,15 @@ from __future__ import annotations
 
 import logging
 from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
-from app import audit, botconfig, discounts
+from app import audit, botconfig, discounts, loyalty
 from app.auth import current_user, display_name
-from app.formatting import parse_local, to_local, tolocal_date
+from app.formatting import money, parse_local, to_local
 from app.security import CSRF_COOKIE, same_token
 from app.templating import render
 
@@ -26,10 +27,13 @@ router = APIRouter(include_in_schema=False)
 # Сообщения после успешных действий: код в ссылке, текст здесь.
 FLASH = {
     "flags": "Настройки бота сохранены.",
+    "settings": "Параметры лояльности сохранены.",
     "created": "Скидка создана.",
+    "added": "Приглашённый добавлен — скидка пересчитана.",
     "used": "Скидка отмечена использованной.",
     "deleted": "Скидка удалена.",
-    "nothing": "Ничего не изменилось: скидка не найдена или уже погашена.",
+    "referral_deleted": "Приглашение удалено.",
+    "nothing": "Ничего не изменилось: запись не найдена или уже погашена.",
 }
 
 
@@ -324,6 +328,164 @@ async def delete_discount(
     return RedirectResponse("/admin/discounts?ok=nothing", status_code=303)
 
 
+@router.post("/admin/discounts/settings")
+async def save_loyalty_settings(
+    request: Request,
+    csrf: Annotated[str, Form()] = "",
+    percent: Annotated[str, Form()] = "",
+    base_price: Annotated[str, Form()] = "",
+) -> Response:
+    """Процент за приглашённого и базовая цена подписки."""
+
+    user, denied = await require_admin(request)
+    if denied is not None:
+        return denied
+    assert user is not None  # mypy: после проверки denied пользователь есть
+
+    if not _csrf_ok(request, csrf):
+        return _denied(request, "Форма устарела. Обновите страницу и повторите.")
+
+    percent_value = _to_int(percent)
+    if percent_value is None or not 1 <= percent_value <= 100:
+        return await _render_discounts(
+            request,
+            user,
+            error="Процент за человека — целое число от 1 до 100.",
+            status_code=400,
+        )
+
+    price = _to_money(base_price)
+    if price is None or price < 0:
+        return await _render_discounts(
+            request,
+            user,
+            error="Базовая цена — число, например 1500.",
+            status_code=400,
+        )
+
+    admin_id = int(user["telegram_id"])
+    await loyalty.save_settings(
+        request.app.state.db,
+        percent_per_referral=percent_value,
+        base_price=price,
+        admin_telegram_id=admin_id,
+    )
+    await audit.write(
+        request.app.state.db,
+        admin_telegram_id=admin_id,
+        action="loyalty.settings",
+        payload={"percent_per_referral": percent_value, "base_price": str(price)},
+    )
+    return RedirectResponse("/admin/discounts?ok=settings", status_code=303)
+
+
+@router.post("/admin/discounts/referrals")
+async def add_referral(
+    request: Request,
+    csrf: Annotated[str, Form()] = "",
+    referrer: Annotated[str, Form()] = "",
+    invited: Annotated[str, Form()] = "",
+    invited_name: Annotated[str, Form()] = "",
+) -> Response:
+    """Добавить приглашённого: скидка пригласившего вырастет."""
+
+    user, denied = await require_admin(request)
+    if denied is not None:
+        return denied
+    assert user is not None  # mypy: после проверки denied пользователь есть
+
+    if not _csrf_ok(request, csrf):
+        return _denied(request, "Форма устарела. Обновите страницу и повторите.")
+
+    referral_form = {
+        "referrer": referrer.strip(),
+        "invited": invited.strip(),
+        "name": invited_name.strip(),
+    }
+
+    referrer_id = _to_int(referrer)
+    if referrer_id is None or referrer_id <= 0:
+        return await _render_discounts(
+            request,
+            user,
+            error="Telegram ID пригласившего — положительное число.",
+            referral_form=referral_form,
+            status_code=400,
+        )
+
+    invited_id = _to_int(invited) if referral_form["invited"] else None
+    if referral_form["invited"] and (invited_id is None or invited_id <= 0):
+        return await _render_discounts(
+            request,
+            user,
+            error="Telegram ID приглашённого — положительное число или пусто.",
+            referral_form=referral_form,
+            status_code=400,
+        )
+
+    name = referral_form["name"] or None
+    if invited_id is None and name is None:
+        return await _render_discounts(
+            request,
+            user,
+            error="Укажите Telegram ID или имя приглашённого.",
+            referral_form=referral_form,
+            status_code=400,
+        )
+
+    admin_id = int(user["telegram_id"])
+    await loyalty.add(
+        request.app.state.db,
+        referrer_telegram_id=referrer_id,
+        invited_telegram_id=invited_id,
+        invited_name=name,
+        admin_telegram_id=admin_id,
+    )
+    await audit.write(
+        request.app.state.db,
+        admin_telegram_id=admin_id,
+        action="loyalty.referral.add",
+        payload={"referrer": referrer_id, "invited": invited_id},
+    )
+    return RedirectResponse("/admin/discounts?ok=added", status_code=303)
+
+
+@router.post("/admin/discounts/referrals/{referral_id}/delete")
+async def delete_referral(
+    referral_id: int,
+    request: Request,
+    csrf: Annotated[str, Form()] = "",
+) -> Response:
+    """Удалить приглашение — скидка пригласившего уменьшится."""
+
+    user, denied = await require_admin(request)
+    if denied is not None:
+        return denied
+    assert user is not None  # mypy: после проверки denied пользователь есть
+
+    if not _csrf_ok(request, csrf):
+        return _denied(request, "Форма устарела. Обновите страницу и повторите.")
+
+    admin_id = int(user["telegram_id"])
+    if not await loyalty.delete(request.app.state.db, referral_id):
+        return RedirectResponse("/admin/discounts?ok=nothing", status_code=303)
+
+    await audit.write(
+        request.app.state.db,
+        admin_telegram_id=admin_id,
+        action="loyalty.referral.delete",
+        payload={"referral_id": referral_id},
+    )
+    return RedirectResponse("/admin/discounts?ok=referral_deleted", status_code=303)
+
+
+@router.get("/admin/loyalty")
+async def loyalty_redirect() -> RedirectResponse:
+    """Старая вкладка «Лояльность» теперь часть «Скидок»."""
+
+    return RedirectResponse("/admin/discounts", status_code=303)
+
+
 async def _render_discounts(
     request: Request,
     user: dict[str, Any],
@@ -331,17 +493,26 @@ async def _render_discounts(
     flash: str | None = None,
     error: str | None = None,
     form: dict[str, str] | None = None,
+    referral_form: dict[str, str] | None = None,
     telegram_id: str = "",
     status_code: int = 200,
 ) -> HTMLResponse:
-    """Общая отрисовка страницы скидок: и для GET, и для ошибок формы."""
+    """Одна страница: параметры, выдача, приглашённые, сводка и история."""
 
     settings = request.app.state.settings
     timezone = settings.display_timezone
     db = request.app.state.db
 
     filter_id = _to_int(telegram_id) or None
-    rows = await discounts.list_all(db, limit=100, telegram_id=filter_id)
+    config = await loyalty.settings(db)
+    manual = await discounts.list_all(db, limit=200, telegram_id=filter_id)
+    referrals = await loyalty.recent(db, limit=200)
+    summary = await _summary(db, config)
+    history = _history(manual, referrals, config, timezone)
+
+    if filter_id:
+        summary = [row for row in summary if row["telegram_id"] == filter_id]
+        history = [row for row in history if row["telegram_id"] == filter_id]
 
     return render(
         request,
@@ -350,41 +521,158 @@ async def _render_discounts(
             "active_nav": "discounts",
             "display_name": display_name(user),
             "is_admin": True,
-            "rows": [_discount_row(row, timezone) for row in rows],
+            "percent_per_referral": config["percent_per_referral"],
+            "base_price": money(config["base_price"]),
+            "base_price_input": f"{config['base_price']:.2f}",
+            "settings_updated_at": to_local(config["updated_at"], timezone),
+            "rows": summary,
+            "history": history,
             "flash": flash,
             "error": error,
             "form": form
             or {"telegram_id": "", "percent": "", "reason": "", "expires_at": ""},
+            "referral_form": referral_form
+            or {"referrer": "", "invited": "", "name": ""},
             "filter_id": filter_id or "",
-            "now": datetime.now(UTC),
         },
         status_code=status_code,
     )
 
 
-def _discount_row(row: dict[str, Any], timezone: str) -> dict[str, Any]:
-    """Строка таблицы скидок с готовыми строками дат и статусом."""
+async def _summary(
+    db: Any,
+    config: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Сводка по людям: приглашённые, ручная скидка и итоговая цена."""
+
+    referral_rows = await loyalty.summary(db)
+    manual_rows = await discounts.list_all(db, limit=200)
+
+    manual: dict[int, int] = {}
+    for row in manual_rows:
+        if row["used_at"] is not None:
+            continue
+        expires = row["expires_at"]
+        if expires is not None and expires <= datetime.now(UTC):
+            continue
+        telegram_id = int(row["telegram_id"])
+        manual[telegram_id] = max(manual.get(telegram_id, 0), int(row["percent"]))
+
+    merged: dict[int, dict[str, Any]] = {}
+    for row in referral_rows:
+        telegram_id = int(row["telegram_id"])
+        merged[telegram_id] = {
+            "telegram_id": telegram_id,
+            "username": row["username"] or "—",
+            "people": row["people"],
+            "referral_percent": row["percent"],
+            "manual_percent": manual.get(telegram_id, 0),
+        }
+
+    for telegram_id, percent in manual.items():
+        entry = merged.setdefault(
+            telegram_id,
+            {
+                "telegram_id": telegram_id,
+                "username": "—",
+                "people": 0,
+                "referral_percent": 0,
+                "manual_percent": 0,
+            },
+        )
+        entry["manual_percent"] = max(int(entry["manual_percent"]), percent)
+
+    result = []
+    for item in merged.values():
+        percent = max(int(item["referral_percent"]), int(item["manual_percent"]))
+        price = config["base_price"] * (100 - percent) / 100
+        item["percent"] = percent
+        item["final_price"] = money(price)
+        result.append(item)
+
+    return sorted(
+        result,
+        key=lambda row: (-row["percent"], -row["people"], row["telegram_id"]),
+    )
+
+
+def _history(
+    manual: list[dict[str, Any]],
+    referrals: list[dict[str, Any]],
+    config: dict[str, Any],
+    timezone: str,
+) -> list[dict[str, Any]]:
+    """Общая история: дата, кто, что и на каком основании.
+
+    Ручная скидка — одна строка на выдачу. Приглашение — тоже строка:
+    оно и есть «заведение» скидки на процент за человека.
+    """
+
+    events: list[dict[str, Any]] = []
+
+    for row in manual:
+        status, status_key = _status(row)
+        events.append(
+            {
+                "created": row["created_at"],
+                "kind": "ручная",
+                "kind_key": "manual",
+                "telegram_id": int(row["telegram_id"]),
+                "detail": f"{row['percent']}%",
+                "basis": row["reason"] or "—",
+                "status": status,
+                "status_key": status_key,
+                "id": row["id"],
+                "active": status_key == "active",
+            }
+        )
+
+    for row in referrals:
+        invited = row["invited_name"] or (
+            f"ID {row['invited_telegram_id']}" if row["invited_telegram_id"] else "—"
+        )
+        events.append(
+            {
+                "created": row["created_at"],
+                "kind": "приглашение",
+                "kind_key": "referral",
+                "telegram_id": int(row["referrer_telegram_id"]),
+                "detail": f"+{config['percent_per_referral']}%",
+                "basis": invited,
+                "status": "действует",
+                "status_key": "active",
+                "id": row["id"],
+                "active": False,
+            }
+        )
+
+    events.sort(key=lambda event: event["created"], reverse=True)
+    for event in events:
+        event["created_at"] = to_local(event.pop("created"), timezone)
+
+    return events[:100]
+
+
+def _status(row: dict[str, Any]) -> tuple[str, str]:
+    """Статус ручной скидки: действует, использована, истекла."""
 
     used_at = row["used_at"]
     expires_at = row["expires_at"]
 
     if used_at is not None:
-        status, status_key = "использована", "used"
-    elif expires_at is not None and expires_at <= datetime.now(UTC):
-        status, status_key = "истекла", "expired"
-    else:
-        status, status_key = "действует", "active"
+        return "использована", "used"
+    if expires_at is not None and expires_at <= datetime.now(UTC):
+        return "истекла", "expired"
+    return "действует", "active"
 
-    return {
-        "id": row["id"],
-        "telegram_id": row["telegram_id"],
-        "percent": row["percent"],
-        "source": row["source"],
-        "reason": row["reason"] or "—",
-        "created_at": to_local(row["created_at"], timezone),
-        "expires_at": tolocal_date(expires_at, timezone) if expires_at else "бессрочно",
-        "used_at": to_local(used_at, timezone) if used_at else "—",
-        "status": status,
-        "status_key": status_key,
-        "active": status_key == "active",
-    }
+
+def _to_money(value: str) -> Decimal | None:
+    """Разобрать цену из формы: «1500», «1 500», «1500,50»."""
+
+    text = (value or "").replace(" ", "").replace(",", ".").strip()
+    if not text:
+        return None
+    try:
+        return Decimal(text).quantize(Decimal("0.01"))
+    except InvalidOperation:
+        return None

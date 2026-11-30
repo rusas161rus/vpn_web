@@ -13,7 +13,33 @@
   {% if flash %}<p class="flash">{{ flash }}</p>{% endif %}
   {% if error %}<p class="flash flash--error">{{ error }}</p>{% endif %}
 
-  <h2 class="section-title">Выдать скидку</h2>
+  <h2 class="section-title">Параметры лояльности</h2>
+  <div class="panel">
+    <form class="form" method="post" action="/admin/discounts/settings">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <div class="form__grid">
+        <label class="field">
+          <span>Процент за одного приглашённого</span>
+          <input class="input" name="percent" inputmode="numeric" required
+                 value="{{ percent_per_referral }}">
+        </label>
+        <label class="field">
+          <span>Базовая цена подписки</span>
+          <input class="input" name="base_price" inputmode="decimal" required
+                 value="{{ base_price_input }}">
+        </label>
+      </div>
+      <div class="form__actions">
+        <button class="btn btn-primary btn-small" type="submit">Сохранить</button>
+      </div>
+      <p class="muted small">
+        Скидка = процент × приглашённые, но не больше 100%.
+        Сейчас базовая цена: {{ base_price }}. Изменено: {{ settings_updated_at }}.
+      </p>
+    </form>
+  </div>
+
+  <h2 class="section-title">Выдать ручную скидку</h2>
   <div class="panel">
     <form class="form" method="post" action="/admin/discounts">
       <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -39,15 +65,41 @@
         </label>
       </div>
       <div class="form__actions">
-        <button class="btn btn-primary btn-small" type="submit">Выдать скидку</button>
+        <button class="btn btn-primary btn-small" type="submit">Выдать</button>
       </div>
-      <p class="muted small">
-        Скидка одноразовая: пока её не отметили использованной, бот её показывает.
-      </p>
+      <p class="muted small">Ручная скидка одноразовая: пока не погашена, бот её показывает.</p>
     </form>
   </div>
 
-  <h2 class="section-title">История</h2>
+  <h2 class="section-title">Добавить приглашённого</h2>
+  <div class="panel">
+    <form class="form" method="post" action="/admin/discounts/referrals">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <div class="form__grid">
+        <label class="field">
+          <span>Telegram ID пригласившего</span>
+          <input class="input" name="referrer" inputmode="numeric" required
+                 value="{{ referral_form.referrer }}" placeholder="123456789">
+        </label>
+        <label class="field">
+          <span>Telegram ID приглашённого (если есть)</span>
+          <input class="input" name="invited" inputmode="numeric"
+                 value="{{ referral_form.invited }}" placeholder="987654321">
+        </label>
+        <label class="field">
+          <span>Имя приглашённого</span>
+          <input class="input" name="invited_name" maxlength="100"
+                 value="{{ referral_form.name }}" placeholder="Иван">
+        </label>
+      </div>
+      <div class="form__actions">
+        <button class="btn btn-primary btn-small" type="submit">Добавить</button>
+      </div>
+      <p class="muted small">Каждый приглашённый добавляет процент к скидке пригласившего.</p>
+    </form>
+  </div>
+
+  <h2 class="section-title">Скидки пользователей</h2>
   <form class="form form--inline" method="get" action="/admin/discounts">
     <label class="field">
       <span>Фильтр по Telegram ID</span>
@@ -62,21 +114,59 @@
     <table class="table">
       <thead>
         <tr>
-          <th>ID</th><th>Telegram ID</th><th>%</th><th>Причина</th>
-          <th>Срок</th><th>Использована</th><th>Статус</th><th></th>
+          <th>Telegram ID</th><th>Username</th><th>Приглашено</th>
+          <th>За друзей</th><th>Ручная</th><th>Итого</th><th>Цена</th>
         </tr>
       </thead>
       <tbody>
         {% for row in rows %}
         <tr>
-          <td>{{ row.id }}</td>
           <td><code>{{ row.telegram_id }}</code></td>
-          <td>{{ row.percent }}%</td>
-          <td class="wrap">{{ row.reason }}</td>
-          <td>{{ row.expires_at }}</td>
-          <td>{{ row.used_at }}</td>
+          <td>{{ row.username }}</td>
+          <td>{{ row.people }}</td>
+          <td>{% if row.referral_percent %}−{{ row.referral_percent }}%{% else %}—{% endif %}</td>
+          <td>{% if row.manual_percent %}−{{ row.manual_percent }}%{% else %}—{% endif %}</td>
+          <td><span class="badge badge--active">−{{ row.percent }}%</span></td>
+          <td>{{ row.final_price }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="muted">Скидок пока нет.</p>
+  {% endif %}
+
+  <h2 class="section-title">История</h2>
+  {% if history %}
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Дата</th><th>Тип</th><th>Кому</th><th>Скидка</th>
+          <th>Основание</th><th>Статус</th><th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in history %}
+        <tr>
+          <td>{{ row.created_at }}</td>
+          <td>
+            <span class="badge badge--{{ 'used' if row.kind_key == 'referral' else 'active' }}">
+              {{ row.kind }}
+            </span>
+          </td>
+          <td><code>{{ row.telegram_id }}</code></td>
+          <td>{{ row.detail }}</td>
+          <td class="wrap">{{ row.basis }}</td>
           <td><span class="badge badge--{{ row.status_key }}">{{ row.status }}</span></td>
           <td class="table__actions">
+            {% if row.kind_key == 'referral' %}
+            <form method="post" action="/admin/discounts/referrals/{{ row.id }}/delete">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <button class="btn btn-danger btn-small" type="submit">Удалить</button>
+            </form>
+            {% else %}
             {% if row.active %}
             <form method="post" action="/admin/discounts/{{ row.id }}/use">
               <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -87,6 +177,7 @@
               <input type="hidden" name="csrf" value="{{ csrf }}">
               <button class="btn btn-danger btn-small" type="submit">Удалить</button>
             </form>
+            {% endif %}
           </td>
         </tr>
         {% endfor %}
@@ -94,7 +185,7 @@
     </table>
   </div>
   {% else %}
-  <p class="muted">Скидок нет.</p>
+  <p class="muted">Пока пусто.</p>
   {% endif %}
 </section>
 {% endblock %}

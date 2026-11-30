@@ -10,7 +10,7 @@ BOT_HEADERS = {"Authorization": "Bearer test-bot-token"}
 
 
 def csrf(client: TestClient) -> str:
-    client.get("/admin/loyalty")
+    client.get("/admin/discounts")
     return client.cookies.get("vpn_csrf") or ""
 
 
@@ -22,7 +22,7 @@ def discount(client: TestClient) -> dict:
 
 
 def test_page_shows_settings(logged_client: TestClient) -> None:
-    page = logged_client.get("/admin/loyalty")
+    page = logged_client.get("/admin/discounts")
 
     assert page.status_code == 200
     assert "Процент за одного приглашённого" in page.text
@@ -48,7 +48,7 @@ def test_add_referral_via_form(
     fake_db: FakeDatabase,
 ) -> None:
     response = logged_client.post(
-        "/admin/loyalty/referrals",
+        "/admin/discounts/referrals",
         data={
             "csrf": csrf(logged_client),
             "referrer": str(ADMIN_TELEGRAM_ID),
@@ -69,7 +69,7 @@ def test_referral_requires_identity(
     fake_db: FakeDatabase,
 ) -> None:
     response = logged_client.post(
-        "/admin/loyalty/referrals",
+        "/admin/discounts/referrals",
         data={
             "csrf": csrf(logged_client),
             "referrer": str(ADMIN_TELEGRAM_ID),
@@ -90,7 +90,7 @@ def test_percent_changes_affect_discount(
     fake_db.add_referral(ADMIN_TELEGRAM_ID, count=2)
 
     response = logged_client.post(
-        "/admin/loyalty/settings",
+        "/admin/discounts/settings",
         data={"csrf": csrf(logged_client), "percent": "20", "base_price": "2000"},
         follow_redirects=False,
     )
@@ -143,7 +143,7 @@ def test_delete_referral_lowers_discount(
     referral_id = fake_db.referrals[0]["id"]
 
     response = logged_client.post(
-        f"/admin/loyalty/referrals/{referral_id}/delete",
+        f"/admin/discounts/referrals/{referral_id}/delete",
         data={"csrf": csrf(logged_client)},
         follow_redirects=False,
     )
@@ -155,7 +155,7 @@ def test_delete_referral_lowers_discount(
 def test_settings_validation(logged_client: TestClient) -> None:
     for percent in ("0", "101", "abc"):
         response = logged_client.post(
-            "/admin/loyalty/settings",
+            "/admin/discounts/settings",
             data={
                 "csrf": csrf(logged_client),
                 "percent": percent,
@@ -168,7 +168,7 @@ def test_settings_validation(logged_client: TestClient) -> None:
 
 def test_settings_require_csrf(logged_client: TestClient) -> None:
     response = logged_client.post(
-        "/admin/loyalty/settings",
+        "/admin/discounts/settings",
         data={"percent": "15", "base_price": "1500"},
     )
 
