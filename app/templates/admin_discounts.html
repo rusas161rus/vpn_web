@@ -114,7 +114,7 @@
     <table class="table">
       <thead>
         <tr>
-          <th>Telegram ID</th><th>Username</th><th>Приглашено</th>
+          <th>Telegram ID</th><th>Подписка</th><th>ID</th><th>Приглашено</th>
           <th>За друзей</th><th>Ручная</th><th>Итого</th><th>Цена</th><th></th>
         </tr>
       </thead>
@@ -122,7 +122,8 @@
         {% for row in rows %}
         <tr>
           <td><code>{{ row.telegram_id }}</code></td>
-          <td>{{ row.username }}</td>
+          <td>{{ row.subscription_name }}</td>
+          <td>{{ row.subscription_id }}</td>
           <td>{{ row.people }}</td>
           <td>{% if row.referral_percent %}−{{ row.referral_percent }}%{% else %}—{% endif %}</td>
           <td>{% if row.manual_percent %}−{{ row.manual_percent }}%{% else %}—{% endif %}</td>

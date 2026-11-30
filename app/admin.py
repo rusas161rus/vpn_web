@@ -17,6 +17,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from app import audit, botconfig, discounts, loyalty
 from app.auth import current_user, display_name
 from app.formatting import money, parse_local, to_local
+from app.remnawave import RemnawaveError
 from app.security import csrf_ok
 from app.templating import render
 
@@ -578,6 +579,12 @@ async def _render_discounts(
     referrals = await loyalty.recent(db, limit=200)
     usages = await loyalty.usages(db, limit=200)
     summary = await _summary(db, config)
+    subscriptions = await _subscription_index(request)
+    for row in summary:
+        info = subscriptions.get(int(row["telegram_id"]))
+        row["subscription_name"] = (info or {}).get("username") or row["username"]
+        row["subscription_id"] = (info or {}).get("id") or "—"
+
     history = _history(manual, referrals, usages, config, timezone)
 
     if filter_id:
@@ -607,6 +614,36 @@ async def _render_discounts(
         },
         status_code=status_code,
     )
+
+
+async def _subscription_index(request: Request) -> dict[int, dict[str, Any]]:
+    """Подписки панели по `telegram_id`: имя и id для сводки скидок.
+
+    В нашей БД есть только логин веб-кабинета, а имя подписки живёт в
+    Remnawave. Читаем один раз на страницу (кэш панели — 60 секунд);
+    панель недоступна — сводка покажет прочерк, а не упадёт.
+    """
+
+    panel = request.app.state.remnawave
+    if not panel.enabled:
+        return {}
+
+    try:
+        users = await panel.users_stream()
+    except RemnawaveError as exc:
+        logger.warning("Remnawave недоступен для сводки скидок: %s", exc)
+        return {}
+
+    index: dict[int, dict[str, Any]] = {}
+    for item in users:
+        telegram_id = item.get("telegramId")
+        if telegram_id is None:
+            continue
+        index[int(telegram_id)] = {
+            "id": int(item.get("id") or 0),
+            "username": str(item.get("username") or ""),
+        }
+    return index
 
 
 async def _summary(

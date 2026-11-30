@@ -352,3 +352,37 @@ def test_summary_shows_both_sources(
 
     assert "−20%" in page.text  # за друзей
     assert "−50%" in page.text  # итого — берём большую
+
+
+class Panel:
+    """Заглушка панели: одна подписка с именем и id."""
+
+    enabled = True
+
+    async def users_stream(self) -> list[dict[str, object]]:
+        return [
+            {
+                "id": 42,
+                "telegramId": ADMIN_TELEGRAM_ID,
+                "username": "ivan_vpn",
+            }
+        ]
+
+    async def close(self) -> None:
+        return None
+
+
+def test_summary_shows_subscription_from_panel(fake_db: FakeDatabase) -> None:
+    fake_db.add_referral(ADMIN_TELEGRAM_ID, count=2)
+    app = create_app(  # type: ignore[arg-type]
+        make_settings(),
+        database=fake_db,
+        remnawave=Panel(),
+    )
+
+    with TestClient(app) as client:
+        login(client)
+        page = client.get("/admin/discounts")
+
+    assert "ivan_vpn" in page.text
+    assert "<td>42</td>" in page.text
