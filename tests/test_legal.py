@@ -34,6 +34,29 @@ def test_consent_banner_is_shown(client: TestClient) -> None:
 
     assert "/accept-terms" in page.text
     assert "Принять" in page.text
+    assert "consent-overlay" in page.text
+
+
+def test_documents_show_bar_instead_of_modal(client: TestClient) -> None:
+    """На страницах документов окно не перекрывает текст."""
+
+    for path in ("/terms", "/cookies"):
+        page = client.get(path)
+
+        assert "consent-bar" in page.text
+        assert "consent-overlay" not in page.text
+        assert "/accept-terms" in page.text
+
+
+def test_accept_terms_from_document_page(client: TestClient) -> None:
+    response = client.post(
+        "/accept-terms",
+        data={"csrf": csrf(client), "next": "/cookies"},
+        follow_redirects=False,
+    )
+
+    assert response.headers["location"] == "/cookies"
+    assert "consent-bar" not in client.get("/cookies").text
 
 
 def test_accept_terms_hides_banner(client: TestClient) -> None:

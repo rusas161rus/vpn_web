@@ -1056,3 +1056,51 @@ body.has-consent {
   color: var(--muted);
 }
 
+
+/* Полоска согласия на страницах документов: не мешает читать текст. */
+.consent-bar {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: 16px;
+  z-index: 100;
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 14px 18px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+
+.consent-bar__text {
+  margin: 0;
+  max-width: 640px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.consent-bar__text a {
+  color: var(--accent);
+}
+
+.consent-bar__form {
+  margin: 0;
+}
+
+body.has-consent-bar {
+  padding-bottom: 96px;
+}
+
+@media (max-width: 640px) {
+  .consent-bar {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

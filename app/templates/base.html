@@ -8,7 +8,7 @@
     <link rel="icon" href="{{ url_for('static', path='logo.png') }}" type="image/png">
     <link rel="stylesheet" href="{{ url_for('static', path='app.css') }}?v={{ asset_version }}">
   </head>
-  <body{% if not terms_accepted %} class="has-consent"{% endif %}>
+  <body{% if not terms_accepted %}{% if request.url.path in ['/terms', '/cookies'] %} class="has-consent-bar"{% else %} class="has-consent"{% endif %}{% endif %}>
     <main class="page {% block page_class %}{% endblock %}">
       {% block content %}{% endblock %}
     </main>
@@ -22,6 +22,21 @@
     </footer>
 
     {% if not terms_accepted %}
+    {% if request.url.path in ['/terms', '/cookies'] %}
+    {# На страницах документов окно перекрыло бы текст: показываем полоску. #}
+    <div class="consent-bar" role="region" aria-label="Согласие с документами">
+      <p class="consent-bar__text">
+        Чтобы продолжить, примите
+        <a href="/terms">Лицензионное соглашение</a> и
+        <a href="/cookies">Соглашение о cookie</a>.
+      </p>
+      <form class="consent-bar__form" method="post" action="/accept-terms">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="next" value="{{ request.url.path }}">
+        <button class="btn btn-primary btn-small" type="submit">Принять и продолжить</button>
+      </form>
+    </div>
+    {% else %}
     <div class="consent-overlay" role="dialog" aria-modal="true"
          aria-labelledby="consent-title">
       <div class="consent">
@@ -29,8 +44,8 @@
         <p class="consent__text">
           Мы используем файлы cookie и обрабатываем данные, необходимые для
           работы личного кабинета. Чтобы продолжить, примите
-          <a href="/terms">Лицензионное соглашение</a> и
-          <a href="/cookies">Соглашение о cookie</a>.
+          <a href="/terms" target="_blank" rel="noopener">Лицензионное соглашение</a> и
+          <a href="/cookies" target="_blank" rel="noopener">Соглашение о cookie</a>.
         </p>
         <form class="consent__form" method="post" action="/accept-terms">
           <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -39,6 +54,7 @@
         </form>
       </div>
     </div>
+    {% endif %}
     {% endif %}
 
     <script src="{{ url_for('static', path='scroll.js') }}?v={{ asset_version }}" defer></script>
