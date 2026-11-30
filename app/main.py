@@ -24,6 +24,7 @@ from app.botapi import router as botapi_router
 from app.config import Settings
 from app.db import Database
 from app.logger import setup_logging
+from app.remnawave import RemnawaveClient
 from app.security import CSRF_COOKIE, new_token
 from app.web import router as web_router
 
@@ -100,16 +101,18 @@ async def csrf_token(
 def create_app(
     settings: Settings | None = None,
     database: Database | None = None,
+    remnawave: RemnawaveClient | None = None,
 ) -> FastAPI:
-    """Собрать приложение: настройки, БД, статика, страницы.
+    """Собрать приложение: настройки, БД, панель, статика, страницы.
 
-    Аргумент `database` существует для тестов: подменяем БД заглушкой
-    и не поднимаем PostgreSQL.
+    `database` и `remnawave` нужны тестам: подменяем заглушками и не ходим
+    ни в PostgreSQL, ни в Remnawave.
     """
 
     settings = settings or Settings()  # type: ignore[call-arg]
     setup_logging(settings.log_level)
     db = database or Database(settings)
+    panel = remnawave or RemnawaveClient(settings)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -118,6 +121,7 @@ def create_app(
         try:
             yield
         finally:
+            await panel.close()
             await db.close()
 
     app = FastAPI(
@@ -129,6 +133,7 @@ def create_app(
     )
     app.state.settings = settings
     app.state.db = db
+    app.state.remnawave = panel
 
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
     app.middleware("http")(security_headers)

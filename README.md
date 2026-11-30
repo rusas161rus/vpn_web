@@ -20,6 +20,8 @@ Nginx Proxy Manager (TLS и домен на нём, в compose его нет).
 | [app/security.py](app/security.py) | Токены, sha256, имя cookie CSRF |
 | [app/ratelimit.py](app/ratelimit.py) | Ограничитель попыток входа |
 | [app/discounts.py](app/discounts.py) | Действующая скидка, выдача, отметка использования |
+| [app/remnawave.py](app/remnawave.py) | Read-only клиент панели: подписки, устройства, ноды |
+| [app/cache.py](app/cache.py) | TTL-кэш ответов панели (60 секунд) |
 | [app/botconfig.py](app/botconfig.py) | Флаги бота и последний пульс |
 | [app/botapi.py](app/botapi.py) | `/api/v1/discounts`, `/bot/config`, `/bot/heartbeat` |
 | [app/admin.py](app/admin.py) | Админка: скидки, флаги, пульс, журнал |
@@ -114,5 +116,6 @@ forward на IP сервера (или `host.docker.internal`), порт `8000`.
 1. **Каркас** — приложение, БД, миграции, `/healthz`, форма входа, Docker, CI. *Готово.*
 2. **Вход через Telegram** — deep link, `confirm` от бота, cookie-сессия. *Готово.*
 3. **Web API для бота** — скидки, флаги, пульс, админка. *Готово* (веб и бот).
-4. **Кабинет** — подписка, устройства, трафик по дням, сервера из Remnawave.
+4. **Кабинет** — подписка, устройства, сервера из Remnawave. *Готово*;
+   трафик по дням — следующий шаг.
 5. **Админка** — касса, хостинги, админы, онлайн-пользователи, мониторинг.

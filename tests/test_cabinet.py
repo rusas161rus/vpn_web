@@ -1,0 +1,117 @@
+"""Кабинет с данными панели: подписка, устройства, сервера."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from contextlib import contextmanager
+from typing import Any
+
+from fastapi.testclient import TestClient
+
+from app.main import create_app
+from app.remnawave import RemnawaveError
+from conftest import ADMIN_TELEGRAM_ID, FakeDatabase, login, make_settings
+
+SUBSCRIPTION = {
+    "id": 7,
+    "telegramId": ADMIN_TELEGRAM_ID,
+    "username": "ivan_vpn",
+    "status": "ACTIVE",
+    "expireAt": "2026-12-31T20:59:59.000Z",
+    "trafficLimitBytes": 10 * 1024**3,
+    "userTraffic": {"usedTrafficBytes": 3 * 1024**3},
+}
+
+DEVICE = {
+    "hwid": "abc",
+    "deviceModel": "iPhone 15",
+    "platform": "iOS",
+    "osVersion": "18.1",
+    "createdAt": "2026-11-01T10:00:00.000Z",
+}
+
+NODE = {
+    "name": "Амстердам",
+    "countryCode": "NL",
+    "isConnected": True,
+    "usersOnline": 12,
+    "system": {
+        "stats": {"memoryUsed": 1024**3, "memoryFree": 3 * 1024**3, "loadAvg": [0.42]}
+    },
+}
+
+
+class FakePanel:
+    """Заглушка RemnawaveClient."""
+
+    def __init__(self, *, fail: bool = False) -> None:
+        self.enabled = True
+        self.fail = fail
+
+    async def users_by_telegram_id(self, telegram_id: int) -> list[dict[str, Any]]:
+        if self.fail:
+            raise RemnawaveError(500, "панель недоступна")
+        return [SUBSCRIPTION]
+
+    async def devices(self, user_id: int) -> list[dict[str, Any]]:
+        return [DEVICE]
+
+    async def nodes(self) -> list[dict[str, Any]]:
+        if self.fail:
+            raise RemnawaveError(500, "панель недоступна")
+        return [NODE]
+
+    async def close(self) -> None:
+        return None
+
+
+@contextmanager
+def cabinet_client(panel: FakePanel | None = None) -> Iterator[TestClient]:
+    """Приложение с заглушкой БД и (опционально) заглушкой панели."""
+
+    app = create_app(  # type: ignore[arg-type]
+        make_settings(),
+        database=FakeDatabase(),
+        remnawave=panel,
+    )
+    with TestClient(app) as client:
+        login(client)
+        yield client
+
+
+def test_cabinet_shows_subscription_and_devices() -> None:
+    with cabinet_client(FakePanel()) as client:
+        page = client.get("/cabinet")
+
+    assert page.status_code == 200
+    assert "ivan_vpn" in page.text
+    assert "активна" in page.text
+    assert "3.00 ГБ" in page.text
+    assert "10.00 ГБ" in page.text
+    assert "<progress" in page.text
+    assert "iPhone 15" in page.text
+    assert "iOS 18.1" in page.text
+
+
+def test_cabinet_shows_servers() -> None:
+    with cabinet_client(FakePanel()) as client:
+        page = client.get("/cabinet")
+
+    assert "Амстердам" in page.text
+    assert "онлайн" in page.text
+    assert "0.42" in page.text
+
+
+def test_cabinet_survives_panel_failure() -> None:
+    with cabinet_client(FakePanel(fail=True)) as client:
+        page = client.get("/cabinet")
+
+    assert page.status_code == 200
+    assert "недоступна" in page.text
+
+
+def test_cabinet_without_panel_shows_setup_hint() -> None:
+    with cabinet_client(None) as client:
+        page = client.get("/cabinet")
+
+    assert "не настроена" in page.text

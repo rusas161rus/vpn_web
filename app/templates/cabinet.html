@@ -10,6 +10,96 @@
   <h1 class="cabinet__hello">{{ display_name }}</h1>
   <p class="muted">Telegram ID <code>{{ telegram_id }}</code></p>
 
+  {% if not panel_configured %}
+  <div class="alert" role="note">
+    Панель VPN не настроена: администратору нужно заполнить
+    <code>REMNAWAVE_BASE_URL</code> и <code>REMNAWAVE_API_TOKEN</code>.
+  </div>
+  {% elif panel_error %}
+  <div class="alert" role="note">
+    Панель VPN сейчас недоступна. Данные подписки появятся позже.
+  </div>
+  {% endif %}
+
+  {% if subscriptions %}
+  <h2 class="section-title">Моя подписка</h2>
+  <div class="subs">
+    {% for sub in subscriptions %}
+    <article class="sub">
+      <header class="sub__head">
+        <span class="sub__name">{{ sub.name }}</span>
+        <span class="badge badge--{{ sub.status_key }}">{{ sub.status }}</span>
+      </header>
+
+      <dl class="facts facts--tight">
+        <div class="facts__row">
+          <dt>Действует до</dt>
+          <dd>{{ sub.expires }}</dd>
+        </div>
+        <div class="facts__row">
+          <dt>Трафик</dt>
+          <dd>
+            {{ sub.used }}{% if sub.has_limit %} из {{ sub.limit }}{% else %} (без лимита){% endif %}
+          </dd>
+        </div>
+      </dl>
+
+      {% if sub.has_limit %}
+      <progress class="usage" max="100" value="{{ sub.percent }}"></progress>
+      <p class="muted small">{{ sub.percent }}% лимита</p>
+      {% endif %}
+
+      <h3 class="sub__devices">Устройства: {{ sub.devices | length }}</h3>
+      {% if sub.devices %}
+      <ul class="devices">
+        {% for device in sub.devices %}
+        <li class="devices__item">
+          <span class="devices__name">{{ device.name }}</span>
+          <span class="muted small">{{ device.platform }} · добавлено {{ device.added }}</span>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="muted">Устройств нет.</p>
+      {% endif %}
+    </article>
+    {% endfor %}
+  </div>
+  <p class="muted small">
+    Ссылка подписки, перевыпуск и удаление устройств — в боте: там
+    подтверждение приходит в Telegram.
+  </p>
+  {% endif %}
+
+  {% if nodes %}
+  <h2 class="section-title">Сервера</h2>
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Сервер</th><th>Статус</th><th>Подключений</th>
+          <th>Нагрузка</th><th>Память</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for node in nodes %}
+        <tr>
+          <td>{{ node.flag }} {{ node.name }}</td>
+          <td>
+            <span class="badge badge--{{ 'active' if node.online else 'expired' }}">
+              {{ 'онлайн' if node.online else 'офлайн' }}
+            </span>
+          </td>
+          <td>{{ node.users }}</td>
+          <td>{{ node.load }}</td>
+          <td>{{ node.memory }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+
   <h2 class="section-title">Моя скидка</h2>
   {% if discount %}
   <div class="discount">
@@ -44,8 +134,8 @@
   </dl>
 
   <div class="empty">
-    <h2>Подписка и устройства — следующий шаг</h2>
-    <p>Данные подтянутся из Remnawave: трафик, устройства и сервера.</p>
+    <h2>Трафик по дням — следующий шаг</h2>
+    <p>Раз в час снимаем счётчик из панели и считаем расход за сутки.</p>
   </div>
 </section>
 {% endblock %}
