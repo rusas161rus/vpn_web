@@ -69,7 +69,10 @@
         {% for device in sub.devices %}
         <li class="devices__item">
           <span class="devices__name">{{ device.name }}</span>
-          <span class="muted small">{{ device.platform }} · добавлено {{ device.added }}</span>
+          <span class="muted small">
+            {{ device.platform }} · добавлено {{ device.added }}
+            · обновлено {{ device.updated }}
+          </span>
         </li>
         {% endfor %}
       </ul>

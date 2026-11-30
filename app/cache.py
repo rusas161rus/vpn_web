@@ -24,9 +24,16 @@ class TTLCache:
 
         self._items.clear()
 
-    async def get(self, key: str, loader: Callable[[], Awaitable[Any]]) -> Any:
+    async def get(
+        self,
+        key: str,
+        loader: Callable[[], Awaitable[Any]],
+        ttl: float | None = None,
+    ) -> Any:
         """Вернуть значение из кэша или загрузить и запомнить.
 
+        `ttl` — необязательный срок для одного ключа: ноды, например,
+        нужны свежее остального, потому что кабинет обновляет их в живую.
         Ошибку загрузчика не кэшируем: следующий вызов попробует снова.
         """
 
@@ -36,5 +43,5 @@ class TTLCache:
             return cached[1]
 
         value = await loader()
-        self._items[key] = (now + self._ttl, value)
+        self._items[key] = (now + (self._ttl if ttl is None else ttl), value)
         return value

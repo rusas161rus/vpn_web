@@ -388,7 +388,11 @@ def _subscription(
 
 
 def _device(raw: dict[str, Any], timezone: str) -> dict[str, Any]:
-    """Устройство (HWID) → строка списка."""
+    """Устройство (HWID) → строка списка.
+
+    `updatedAt` — когда устройство последний раз подключалось: по нему
+    видно, какое устройство живое, а какое осталось в списке давно.
+    """
 
     platform = " ".join(
         part for part in (raw.get("platform"), raw.get("osVersion")) if part
@@ -397,6 +401,7 @@ def _device(raw: dict[str, Any], timezone: str) -> dict[str, Any]:
         "name": str(raw.get("deviceModel") or platform or "Устройство"),
         "platform": platform or "—",
         "added": to_local(from_iso(raw.get("createdAt")), timezone),
+        "updated": to_local(from_iso(raw.get("updatedAt")), timezone),
     }
 
 

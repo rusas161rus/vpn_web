@@ -27,6 +27,10 @@ RETRYABLE_STATUSES = {429, 500, 502, 503, 504}
 
 MAX_PAGES = 50
 
+# Ноды нужны кабинету в живую: таблица серверов обновляется раз в 20 секунд,
+# поэтому кэш нод короче общего (60 секунд).
+NODES_CACHE_TTL = 15.0
+
 
 class RemnawaveError(RuntimeError):
     """Панель ответила ошибкой или недоступна."""
@@ -162,13 +166,16 @@ class RemnawaveClient:
         return await self._cache.get(f"devices:{user_id}", load)
 
     async def nodes(self) -> list[dict[str, Any]]:
-        """Ноды панели: состояние, онлайн, нагрузка."""
+        """Ноды панели: состояние, онлайн, нагрузка.
+
+        Кэш короче общего: кабинет обновляет таблицу серверов в живую.
+        """
 
         async def load() -> list[dict[str, Any]]:
             data = await self._get("/api/nodes")
             return (data or {}).get("response") or []
 
-        return await self._cache.get("nodes", load)
+        return await self._cache.get("nodes", load, ttl=NODES_CACHE_TTL)
 
     async def user_bandwidth(
         self,

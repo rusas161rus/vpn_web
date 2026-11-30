@@ -29,6 +29,7 @@ DEVICE = {
     "platform": "iOS",
     "osVersion": "18.1",
     "createdAt": "2026-11-01T10:00:00.000Z",
+    "updatedAt": "2026-11-30T18:30:00.000Z",
 }
 
 NODE = {
@@ -113,6 +114,8 @@ def test_cabinet_shows_subscription_and_devices() -> None:
     assert "<progress" in page.text
     assert "iPhone 15" in page.text
     assert "iOS 18.1" in page.text
+    assert "добавлено 01.11.2026 13:00" in page.text
+    assert "обновлено 30.11.2026 21:30" in page.text
 
 
 def test_cabinet_shows_servers() -> None:
