@@ -29,6 +29,9 @@ router = APIRouter(include_in_schema=False)
 # Сколько строк сводки и истории показываем сразу; остальные — по кнопке.
 DISCOUNTS_PAGE = 10
 
+# Журнал действий: только последние события, без раскрытия.
+AUDIT_PAGE = 30
+
 # Сообщения после успешных действий: код в ссылке, текст здесь.
 FLASH = {
     "flags": "Настройки бота сохранены.",
@@ -115,7 +118,8 @@ async def dashboard(request: Request, ok: str = "") -> Response:
 
     config = await botconfig.load(db)
     heartbeat = await botconfig.latest_heartbeat(db)
-    entries = await audit.recent(db, 20)
+    # Журнал — только последние события: страница не должна расти с каждым кликом.
+    entries = await audit.recent(db, AUDIT_PAGE)
 
     return render(
         request,
@@ -141,6 +145,7 @@ async def dashboard(request: Request, ok: str = "") -> Response:
                 for entry in entries
             ],
             "flash": FLASH.get(ok),
+            "audit_page": AUDIT_PAGE,
         },
     )
 

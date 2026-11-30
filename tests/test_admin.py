@@ -444,3 +444,25 @@ def test_pages_include_scroll_restore(client: TestClient) -> None:
     page = client.get("/login")
 
     assert "scroll.js" in page.text
+
+
+def test_journal_shows_only_thirty_events(
+    logged_client: TestClient,
+    fake_db: FakeDatabase,
+) -> None:
+    from datetime import UTC, datetime
+
+    for index in range(40):
+        fake_db.audit.append(
+            {
+                "id": index + 1,
+                "admin_telegram_id": ADMIN_TELEGRAM_ID,
+                "action": "test.event",
+                "payload": {"index": index},
+                "created_at": datetime.now(UTC),
+            }
+        )
+
+    page = logged_client.get("/admin")
+
+    assert page.text.count('<td class="mono">') == 30
