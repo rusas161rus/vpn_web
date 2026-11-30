@@ -22,7 +22,7 @@ FLASH = {
     "added": "Операция добавлена.",
     "deleted": "Операция удалена.",
     "hosting": "Хостинг добавлен.",
-    "paid": "Оплата отмечена: расход в кассе, срок продлён на месяц.",
+    "hosting_edited": "Хостинг обновлён.",
     "hosting_deleted": "Хостинг удалён.",
     "nothing": "Запись не найдена.",
 }
@@ -32,7 +32,7 @@ SOON_DAYS = 7
 
 
 @router.get("/admin/cash", response_model=None)
-async def cash_page(request: Request, ok: str = "") -> Response:
+async def cash_page(request: Request, ok: str = "", months: int = 0) -> Response:
     """Касса: итоги, операции и хостинги."""
 
     user, denied = await require_admin(request)
@@ -40,7 +40,15 @@ async def cash_page(request: Request, ok: str = "") -> Response:
         return denied
     assert user is not None
 
-    return await _render(request, user, flash=FLASH.get(ok))
+    flash = FLASH.get(ok)
+    if ok == "paid":
+        flash = (
+            f"Оплата отмечена: расход в кассе, срок продлён на {months} мес."
+            if months > 1
+            else "Оплата отмечена: расход в кассе, срок продлён на месяц."
+        )
+
+    return await _render(request, user, flash=flash)
 
 
 @router.post("/admin/cash")
@@ -197,13 +205,17 @@ async def add_hosting(
     return RedirectResponse("/admin/cash?ok=hosting", status_code=303)
 
 
-@router.post("/admin/cash/hostings/{hosting_id}/pay")
-async def pay_hosting(
+@router.post("/admin/cash/hostings/{hosting_id}/edit")
+async def edit_hosting(
     hosting_id: int,
     request: Request,
     csrf: Annotated[str, Form()] = "",
+    name: Annotated[str, Form()] = "",
+    location: Annotated[str, Form()] = "",
+    price_month: Annotated[str, Form()] = "",
+    paid_until: Annotated[str, Form()] = "",
 ) -> Response:
-    """Оплатить хостинг: расход в кассу и продление срока."""
+    """Изменить хостинг: цена могла вырасти, а удалять и заводить заново — нет."""
 
     user, denied = await require_admin(request)
     if denied is not None:
@@ -213,18 +225,83 @@ async def pay_hosting(
     if not _csrf_ok(request, csrf):
         return _denied(request, "Форма устарела. Обновите страницу и повторите.")
 
+    if not name.strip():
+        return await _render(
+            request, user, error="Название хостинга обязательно.", status_code=400
+        )
+
+    price = _to_money(price_month)
+    if price is None or price < 0:
+        return await _render(
+            request,
+            user,
+            error="Цена за месяц — число, например 999.",
+            status_code=400,
+        )
+
     admin_id = int(user["telegram_id"])
     db = request.app.state.db
-    if not await cash.pay_hosting(db, hosting_id, admin_id):
+    updated = await cash.update_hosting(
+        db,
+        hosting_id,
+        name=name.strip(),
+        location=location.strip() or None,
+        price_month=price,
+        paid_until=_to_date(paid_until),
+    )
+    if not updated:
+        return RedirectResponse("/admin/cash?ok=nothing", status_code=303)
+
+    await audit.write(
+        db,
+        admin_telegram_id=admin_id,
+        action="cash.hosting.edit",
+        payload={
+            "hosting_id": hosting_id,
+            "name": name.strip(),
+            "price_month": str(price),
+        },
+    )
+    return RedirectResponse("/admin/cash?ok=hosting_edited", status_code=303)
+
+
+@router.post("/admin/cash/hostings/{hosting_id}/pay")
+async def pay_hosting(
+    hosting_id: int,
+    request: Request,
+    csrf: Annotated[str, Form()] = "",
+    months: Annotated[int, Form()] = 1,
+) -> Response:
+    """Оплатить хостинг: расход в кассу и продление на выбранный срок."""
+
+    user, denied = await require_admin(request)
+    if denied is not None:
+        return denied
+    assert user is not None
+
+    if not _csrf_ok(request, csrf):
+        return _denied(request, "Форма устарела. Обновите страницу и повторите.")
+
+    if not 1 <= months <= 12:
+        return await _render(
+            request,
+            user,
+            error="Срок продления — от 1 до 12 месяцев.",
+            status_code=400,
+        )
+
+    admin_id = int(user["telegram_id"])
+    db = request.app.state.db
+    if not await cash.pay_hosting(db, hosting_id, admin_id, months):
         return RedirectResponse("/admin/cash?ok=nothing", status_code=303)
 
     await audit.write(
         db,
         admin_telegram_id=admin_id,
         action="cash.hosting.pay",
-        payload={"hosting_id": hosting_id},
+        payload={"hosting_id": hosting_id, "months": months},
     )
-    return RedirectResponse("/admin/cash?ok=paid", status_code=303)
+    return RedirectResponse(f"/admin/cash?ok=paid&months={months}", status_code=303)
 
 
 @router.post("/admin/cash/hostings/{hosting_id}/delete")
@@ -286,9 +363,17 @@ async def _render(
                 "id": row["id"],
                 "name": row["name"],
                 "location": row["location"] or "—",
+                "location_value": row["location"] or "",
                 "price_month": money(price),
+                # Для формы и JS — число без знака валюты.
+                "price_value": f"{price:.2f}",
                 "price_year": money(price * 12),
                 "paid_until": _date_text(row["paid_until"]),
+                "paid_until_value": (
+                    row["paid_until"].isoformat()
+                    if isinstance(row["paid_until"], date)
+                    else ""
+                ),
                 "status": _hosting_status(row["paid_until"], today),
             }
         )

@@ -176,10 +176,14 @@
             </span>
           </td>
           <td class="table__actions">
-            <form method="post" action="/admin/cash/hostings/{{ row.id }}/pay">
-              <input type="hidden" name="csrf" value="{{ csrf }}">
-              <button class="btn btn-ghost btn-small" type="submit">Оплатить</button>
-            </form>
+            <button class="btn btn-ghost btn-small" type="button" data-extend
+                    data-id="{{ row.id }}" data-name="{{ row.name }}"
+                    data-price="{{ row.price_value }}">Продлить</button>
+            <button class="btn btn-ghost btn-small" type="button" data-edit-host
+                    data-id="{{ row.id }}" data-name="{{ row.name }}"
+                    data-location="{{ row.location_value }}"
+                    data-price="{{ row.price_value }}"
+                    data-paid-until="{{ row.paid_until_value }}">Изменить</button>
             <form method="post" action="/admin/cash/hostings/{{ row.id }}/delete">
               <input type="hidden" name="csrf" value="{{ csrf }}">
               <button class="btn btn-danger btn-small" type="submit">Удалить</button>
@@ -190,8 +194,62 @@
       </tbody>
     </table>
   </div>
+
+  <dialog class="dialog" id="extend-dialog">
+    <h2 class="section-title">Продлить хостинг</h2>
+    <p class="muted"><span data-extend-name></span></p>
+    <form class="form" method="post" id="extend-form">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="field">
+        <span>На сколько продлить</span>
+        <select class="input" name="months" data-extend-months>
+          {% for value in range(1, 13) %}
+          <option value="{{ value }}">{{ value }} {{ 'месяц' if value == 1 else 'мес.' }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <p class="muted small">Спишется: <strong data-extend-amount>0 ₽</strong></p>
+      <div class="dialog__actions">
+        <button class="btn btn-ghost btn-small" type="button" data-close>Отмена</button>
+        <button class="btn btn-primary btn-small" type="submit">Продлить</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="dialog" id="hosting-dialog">
+    <h2 class="section-title">Изменить хостинг</h2>
+    <form class="form" method="post" id="hosting-form">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <div class="form__grid">
+        <label class="field">
+          <span>Название</span>
+          <input class="input" name="name" required maxlength="80" data-edit-name>
+        </label>
+        <label class="field">
+          <span>Локация</span>
+          <input class="input" name="location" maxlength="80" data-edit-location>
+        </label>
+        <label class="field">
+          <span>Цена в месяц</span>
+          <input class="input" name="price_month" inputmode="decimal" required data-edit-price>
+        </label>
+        <label class="field">
+          <span>Оплачен до</span>
+          <input class="input" type="date" name="paid_until" data-edit-paid-until>
+        </label>
+      </div>
+      <div class="dialog__actions">
+        <button class="btn btn-ghost btn-small" type="button" data-close>Отмена</button>
+        <button class="btn btn-primary btn-small" type="submit">Сохранить</button>
+      </div>
+    </form>
+  </dialog>
   {% else %}
   <p class="muted">Хостинги не добавлены.</p>
   {% endif %}
 </section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', path='cash.js') }}?v={{ asset_version }}" defer></script>
 {% endblock %}

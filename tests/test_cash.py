@@ -68,8 +68,17 @@ def cash_stubs(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         captured["transaction"] = kwargs
         return {}
 
-    async def pay_hosting(db: Any, hosting_id: int, admin_id: int) -> bool:
-        captured["paid"] = hosting_id
+    async def pay_hosting(
+        db: Any,
+        hosting_id: int,
+        admin_id: int,
+        months: int = 1,
+    ) -> bool:
+        captured["paid"] = {"id": hosting_id, "months": months}
+        return True
+
+    async def update_hosting(db: Any, hosting_id: int, **kwargs: Any) -> bool:
+        captured["updated"] = {"id": hosting_id, **kwargs}
         return True
 
     monkeypatch.setattr(cash, "totals", totals)
@@ -77,6 +86,7 @@ def cash_stubs(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     monkeypatch.setattr(cash, "hostings", hostings)
     monkeypatch.setattr(cash, "add_transaction", add_transaction)
     monkeypatch.setattr(cash, "pay_hosting", pay_hosting)
+    monkeypatch.setattr(cash, "update_hosting", update_hosting)
     return captured
 
 
@@ -156,14 +166,66 @@ def test_pay_hosting(
 ) -> None:
     response = logged_client.post(
         "/admin/cash/hostings/9/pay",
-        data={"csrf": csrf(logged_client)},
+        data={"csrf": csrf(logged_client), "months": "6"},
         follow_redirects=False,
     )
 
     assert response.status_code == 303
-    assert response.headers["location"].endswith("ok=paid")
-    assert cash_stubs["paid"] == 9
+    assert response.headers["location"].endswith("ok=paid&months=6")
+    assert cash_stubs["paid"] == {"id": 9, "months": 6}
     assert fake_db.audit[-1]["action"] == "cash.hosting.pay"
+    assert fake_db.audit[-1]["payload"]["months"] == 6
+
+
+def test_pay_hosting_validates_months(
+    logged_client: TestClient,
+    cash_stubs: dict[str, Any],
+) -> None:
+    response = logged_client.post(
+        "/admin/cash/hostings/9/pay",
+        data={"csrf": csrf(logged_client), "months": "13"},
+    )
+
+    assert response.status_code == 400
+    assert "от 1 до 12" in response.text
+
+
+def test_edit_hosting(
+    logged_client: TestClient,
+    fake_db: FakeDatabase,
+    cash_stubs: dict[str, Any],
+) -> None:
+    response = logged_client.post(
+        "/admin/cash/hostings/9/edit",
+        data={
+            "csrf": csrf(logged_client),
+            "name": "firstvds.ru",
+            "location": "Москва",
+            "price_month": "1 250",
+            "paid_until": "2027-03-01",
+        },
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    assert response.headers["location"].endswith("ok=hosting_edited")
+    assert cash_stubs["updated"]["id"] == 9
+    assert cash_stubs["updated"]["price_month"] == Decimal("1250.00")
+    assert cash_stubs["updated"]["paid_until"] == date(2027, 3, 1)
+    assert fake_db.audit[-1]["action"] == "cash.hosting.edit"
+
+
+def test_cash_page_has_dialogs(
+    logged_client: TestClient,
+    cash_stubs: dict[str, Any],
+) -> None:
+    page = logged_client.get("/admin/cash")
+
+    assert 'id="extend-dialog"' in page.text
+    assert 'id="hosting-dialog"' in page.text
+    assert "data-extend" in page.text
+    assert "data-edit-host" in page.text
+    assert "cash.js" in page.text
 
 
 def test_non_admin_cannot_open_cash(
@@ -182,3 +244,53 @@ def test_non_admin_cannot_open_cash(
         response = client.get("/admin/cash")
 
     assert response.status_code == 403
+
+
+class CashDB:
+    """Заглушка БД для проверки суммы и срока продления."""
+
+    def __init__(self, hosting: dict[str, Any]) -> None:
+        self.hosting = hosting
+        self.executed: list[tuple[str, tuple[Any, ...]]] = []
+
+    async def fetchrow(self, sql: str, *args: Any) -> dict[str, Any]:
+        return self.hosting
+
+    async def execute(self, sql: str, *args: Any) -> None:
+        self.executed.append((sql, args))
+
+
+def test_pay_hosting_multiplies_price_and_months() -> None:
+    import asyncio
+
+    db = CashDB(
+        {
+            "id": 9,
+            "name": "firstvds.ru",
+            "price_month": Decimal("999"),
+            "paid_until": None,
+        }
+    )
+
+    assert asyncio.run(cash.pay_hosting(db, 9, 123456789, 6))
+
+    update_sql, update_args = db.executed[0]
+    assert "make_interval" in update_sql
+    assert update_args == (9, 6)
+
+    insert_args = db.executed[1][1]
+    assert insert_args[0] == Decimal("5994")
+    assert "6 мес." in insert_args[2]
+
+
+def test_pay_hosting_rejects_wrong_months() -> None:
+    import asyncio
+
+    import pytest
+
+    db = CashDB(
+        {"id": 9, "name": "x", "price_month": Decimal("999"), "paid_until": None}
+    )
+
+    with pytest.raises(ValueError):
+        asyncio.run(cash.pay_hosting(db, 9, 1, 0))

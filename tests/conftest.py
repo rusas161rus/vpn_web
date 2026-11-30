@@ -245,6 +245,13 @@ class FakeDatabase:
     async def fetchval(self, query: str, *args: Any) -> Any:
         sql = _flat(query)
 
+        if "DELETE FROM loyalty_usages" in sql:
+            target = int(args[0])
+            for index, row in enumerate(self.loyalty_usages):
+                if row["id"] == target:
+                    self.loyalty_usages.pop(index)
+                    return True
+            return None
         if "DELETE FROM web_credentials" in sql:
             removed = self.credentials.pop(int(args[0]), None)
             return True if removed is not None else None

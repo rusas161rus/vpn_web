@@ -34,6 +34,7 @@ FLASH = {
     "deleted": "Скидка удалена.",
     "referral_deleted": "Приглашение удалено.",
     "loyalty_used": "Скидка отмечена использованной — запись осталась в истории.",
+    "usage_deleted": "Запись об использовании удалена.",
     "nothing": "Ничего не изменилось: запись не найдена или уже погашена.",
 }
 
@@ -515,6 +516,36 @@ async def use_loyalty(
         },
     )
     return RedirectResponse("/admin/discounts?ok=loyalty_used", status_code=303)
+
+
+@router.post("/admin/discounts/loyalty/usages/{usage_id}/delete")
+async def delete_loyalty_usage(
+    usage_id: int,
+    request: Request,
+    csrf: Annotated[str, Form()] = "",
+) -> Response:
+    """Удалить запись об использовании скидки (ошибочную отметку)."""
+
+    user, denied = await require_admin(request)
+    if denied is not None:
+        return denied
+    assert user is not None  # mypy: после проверки denied пользователь есть
+
+    if not _csrf_ok(request, csrf):
+        return _denied(request, "Форма устарела. Обновите страницу и повторите.")
+
+    admin_id = int(user["telegram_id"])
+    db = request.app.state.db
+    if not await loyalty.delete_usage(db, usage_id):
+        return RedirectResponse("/admin/discounts?ok=nothing", status_code=303)
+
+    await audit.write(
+        db,
+        admin_telegram_id=admin_id,
+        action="loyalty.usage.delete",
+        payload={"usage_id": usage_id},
+    )
+    return RedirectResponse("/admin/discounts?ok=usage_deleted", status_code=303)
 
 
 @router.get("/admin/loyalty")

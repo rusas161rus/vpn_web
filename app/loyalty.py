@@ -201,6 +201,20 @@ async def usages(
     return [dict(row) for row in rows]
 
 
+async def delete_usage(db: Database, usage_id: int) -> bool:
+    """Удалить запись об использовании (например, отмечено по ошибке).
+
+    Приглашения остаются погашенными: скидка уже была применена, и
+    возвращать её задним числом — отдельное решение, а не побочный эффект.
+    """
+
+    deleted = await db.fetchval(
+        "DELETE FROM loyalty_usages WHERE id = $1 RETURNING TRUE",
+        usage_id,
+    )
+    return bool(deleted)
+
+
 async def recent(db: Database, limit: int = 50) -> list[dict[str, Any]]:
     """Текущие приглашения, которые ещё не пошли в скидку."""
 

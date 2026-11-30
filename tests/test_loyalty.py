@@ -234,3 +234,26 @@ def test_use_without_discount_reports_nothing(logged_client: TestClient) -> None
 
     assert response.status_code == 303
     assert response.headers["location"].endswith("ok=nothing")
+
+
+def test_delete_used_discount(
+    logged_client: TestClient,
+    fake_db: FakeDatabase,
+) -> None:
+    fake_db.add_referral(ADMIN_TELEGRAM_ID, count=2)
+    logged_client.post(
+        f"/admin/discounts/loyalty/{ADMIN_TELEGRAM_ID}/use",
+        data={"csrf": csrf(logged_client)},
+    )
+    usage_id = fake_db.loyalty_usages[0]["id"]
+
+    response = logged_client.post(
+        f"/admin/discounts/loyalty/usages/{usage_id}/delete",
+        data={"csrf": csrf(logged_client)},
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    assert response.headers["location"].endswith("ok=usage_deleted")
+    assert fake_db.loyalty_usages == []
+    assert "лояльность" not in logged_client.get("/admin/discounts").text

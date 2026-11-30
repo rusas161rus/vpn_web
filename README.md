@@ -22,15 +22,15 @@ Nginx Proxy Manager (TLS и домен на нём, в compose его нет).
 | [app/ratelimit.py](app/ratelimit.py) | Ограничитель попыток входа |
 | [app/discounts.py](app/discounts.py) | Действующая скидка: ручная или реферальная (берём большую) |
 | [app/loyalty.py](app/loyalty.py) | Приглашённые, процент за человека, итоговая цена |
-| [app/cash.py](app/cash.py) | Касса: операции, остаток, хостинги и оплата |
+| [app/cash.py](app/cash.py) | Касса: доходы/расходы, остаток, хостинги и оплата |
+| [app/audit.py](app/audit.py) | Журнал действий администраторов |
 | [app/remnawave.py](app/remnawave.py) | Read-only клиент панели: подписки, устройства, ноды |
 | [app/traffic.py](app/traffic.py) | Трафик по дням: история панели, запасной вариант — свои снимки |
 | [app/cache.py](app/cache.py) | TTL-кэш ответов панели (60 секунд) |
 | [app/botconfig.py](app/botconfig.py) | Флаги бота и последний пульс |
 | [app/botapi.py](app/botapi.py) | `/api/v1/discounts`, `/bot/config`, `/bot/heartbeat` |
 | [app/admin.py](app/admin.py) | Админка: скидки и лояльность одной страницей, флаги, пульс, журнал |
-| [app/admin_cash.py](app/admin_cash.py) | Касса: операции и хостинги |
-| [app/audit.py](app/audit.py) | Журнал действий администраторов |
+| [app/admin_cash.py](app/admin_cash.py) | Касса: операции, хостинги, оплата на 1–12 месяцев, правка |
 | [app/web.py](app/web.py) | Страницы: `/login`, `/cabinet`, `/logout` |
 | [app/formatting.py](app/formatting.py) | UTC ↔ местное время, ISO 8601 |
 | [app/templating.py](app/templating.py) | Общий рендер Jinja2 (CSRF, название, год) |

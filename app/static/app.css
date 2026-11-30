@@ -836,3 +836,34 @@ code {
   font-size: 12px;
   white-space: nowrap;
 }
+
+/* --- Диалоги (продление и правка хостинга) --- */
+
+.dialog {
+  width: min(440px, calc(100vw - 32px));
+  padding: 22px 24px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+
+.dialog::backdrop {
+  background: rgba(4, 6, 16, 0.7);
+}
+
+.dialog .section-title {
+  margin-top: 0;
+}
+
+.dialog .form__grid {
+  grid-template-columns: 1fr;
+}
+
+.dialog__actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 16px;
+}

@@ -165,8 +165,20 @@ async def delete_hosting(db: Database, hosting_id: int) -> bool:
     return bool(deleted)
 
 
-async def pay_hosting(db: Database, hosting_id: int, admin_telegram_id: int) -> bool:
-    """Отметить оплату: расход в кассу и «оплачен до» +1 месяц."""
+async def pay_hosting(
+    db: Database,
+    hosting_id: int,
+    admin_telegram_id: int,
+    months: int = 1,
+) -> bool:
+    """Отметить оплату: расход в кассу и «оплачен до» + N месяцев.
+
+    Продлеваем от сегодняшнего дня (или от текущего срока, если он позже),
+    чтобы ранняя оплата не «съедала» уже оплаченные дни.
+    """
+
+    if not 1 <= months <= 12:
+        raise ValueError("Срок продления — от 1 до 12 месяцев")
 
     row = await db.fetchrow(
         """
@@ -185,10 +197,18 @@ async def pay_hosting(db: Database, hosting_id: int, admin_telegram_id: int) -> 
            SET paid_until = greatest(
                    coalesce(paid_until, current_date),
                    current_date
-               ) + interval '1 month'
+               ) + make_interval(months => $2::int)
          WHERE id = $1
         """,
         hosting_id,
+        months,
+    )
+
+    amount = Decimal(str(row["price_month"])) * months
+    note = (
+        f"Оплата хостинга {row['name']} за {months} мес."
+        if months > 1
+        else f"Оплата хостинга {row['name']}"
     )
     await db.execute(
         """
@@ -197,9 +217,39 @@ async def pay_hosting(db: Database, hosting_id: int, admin_telegram_id: int) -> 
         )
         VALUES ('expense', current_date, $1, 'пополнение хостинга', $2, $3, $4)
         """,
-        row["price_month"],
+        amount,
         row["name"],
-        f"Оплата хостинга {row['name']}",
+        note,
         admin_telegram_id,
     )
     return True
+
+
+async def update_hosting(
+    db: Database,
+    hosting_id: int,
+    *,
+    name: str,
+    location: str | None,
+    price_month: Decimal,
+    paid_until: date | None,
+) -> bool:
+    """Изменить хостинг: название, локацию, цену и срок оплаты."""
+
+    updated = await db.fetchval(
+        """
+        UPDATE hostings
+           SET name = $2,
+               location = $3,
+               price_month = $4,
+               paid_until = $5
+         WHERE id = $1
+        RETURNING TRUE
+        """,
+        hosting_id,
+        name,
+        location,
+        price_month,
+        paid_until,
+    )
+    return bool(updated)
