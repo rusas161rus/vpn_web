@@ -61,6 +61,15 @@ class FakePanel:
             raise RemnawaveError(500, "панель недоступна")
         return [NODE]
 
+    async def user_bandwidth(
+        self,
+        user_id: int,
+        start: Any,
+        end: Any,
+    ) -> dict[str, Any]:
+        # Пустой отчёт — кабинет возьмёт наши собственные снимки трафика.
+        return {}
+
     async def close(self) -> None:
         return None
 

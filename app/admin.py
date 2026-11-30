@@ -33,6 +33,7 @@ FLASH = {
     "used": "Скидка отмечена использованной.",
     "deleted": "Скидка удалена.",
     "referral_deleted": "Приглашение удалено.",
+    "loyalty_used": "Скидка отмечена использованной — запись осталась в истории.",
     "nothing": "Ничего не изменилось: запись не найдена или уже погашена.",
 }
 
@@ -479,6 +480,44 @@ async def delete_referral(
     return RedirectResponse("/admin/discounts?ok=referral_deleted", status_code=303)
 
 
+@router.post("/admin/discounts/loyalty/{telegram_id}/use")
+async def use_loyalty(
+    telegram_id: int,
+    request: Request,
+    csrf: Annotated[str, Form()] = "",
+) -> Response:
+    """Применить накопленную реферальную скидку.
+
+    Строка об использовании остаётся в истории, а приглашения гасятся:
+    скидка начнёт копиться заново со следующего человека.
+    """
+
+    user, denied = await require_admin(request)
+    if denied is not None:
+        return denied
+    assert user is not None  # mypy: после проверки denied пользователь есть
+
+    if not _csrf_ok(request, csrf):
+        return _denied(request, "Форма устарела. Обновите страницу и повторите.")
+
+    admin_id = int(user["telegram_id"])
+    used = await loyalty.use(request.app.state.db, telegram_id, admin_id)
+    if used is None:
+        return RedirectResponse("/admin/discounts?ok=nothing", status_code=303)
+
+    await audit.write(
+        request.app.state.db,
+        admin_telegram_id=admin_id,
+        action="loyalty.use",
+        payload={
+            "telegram_id": telegram_id,
+            "percent": used["percent"],
+            "referrals": used["referrals"],
+        },
+    )
+    return RedirectResponse("/admin/discounts?ok=loyalty_used", status_code=303)
+
+
 @router.get("/admin/loyalty")
 async def loyalty_redirect() -> RedirectResponse:
     """Старая вкладка «Лояльность» теперь часть «Скидок»."""
@@ -507,8 +546,9 @@ async def _render_discounts(
     config = await loyalty.settings(db)
     manual = await discounts.list_all(db, limit=200, telegram_id=filter_id)
     referrals = await loyalty.recent(db, limit=200)
+    usages = await loyalty.usages(db, limit=200)
     summary = await _summary(db, config)
-    history = _history(manual, referrals, config, timezone)
+    history = _history(manual, referrals, usages, config, timezone)
 
     if filter_id:
         summary = [row for row in summary if row["telegram_id"] == filter_id]
@@ -588,6 +628,7 @@ async def _summary(
         price = config["base_price"] * (100 - percent) / 100
         item["percent"] = percent
         item["final_price"] = money(price)
+        item["can_use"] = int(item["referral_percent"]) > 0
         result.append(item)
 
     return sorted(
@@ -599,13 +640,15 @@ async def _summary(
 def _history(
     manual: list[dict[str, Any]],
     referrals: list[dict[str, Any]],
+    usages: list[dict[str, Any]],
     config: dict[str, Any],
     timezone: str,
 ) -> list[dict[str, Any]]:
     """Общая история: дата, кто, что и на каком основании.
 
-    Ручная скидка — одна строка на выдачу. Приглашение — тоже строка:
-    оно и есть «заведение» скидки на процент за человека.
+    Ручная скидка — одна строка на выдачу, приглашение — строка на человека,
+    применение реферальной — строка «использована». Удаление убирает запись,
+    поэтому вместо него есть «Использована»: история остаётся.
     """
 
     events: list[dict[str, Any]] = []
@@ -641,6 +684,22 @@ def _history(
                 "basis": invited,
                 "status": "действует",
                 "status_key": "active",
+                "id": row["id"],
+                "active": False,
+            }
+        )
+
+    for row in usages:
+        events.append(
+            {
+                "created": row["created_at"],
+                "kind": "лояльность",
+                "kind_key": "loyalty",
+                "telegram_id": int(row["telegram_id"]),
+                "detail": f"−{row['percent']}%",
+                "basis": f"{row['referrals']} приглашённых",
+                "status": "использована",
+                "status_key": "used",
                 "id": row["id"],
                 "active": False,
             }

@@ -12,11 +12,15 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
 from app.db import Database
+from app.remnawave import RemnawaveError
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_DAYS = 14
 
@@ -25,6 +29,24 @@ def _today(timezone: str) -> date:
     """Сегодняшняя дата в поясе кабинета (МСК), а не UTC."""
 
     return datetime.now(ZoneInfo(timezone)).date()
+
+
+def _parse_day(value: str, fallback: date) -> date:
+    """Дата из ответа панели: ISO или «30 Nov». Не разобрали — берём fallback."""
+
+    text = str(value or "").strip()
+    for fmt in ("%Y-%m-%d", "%d %b", "%d %B", "%b %d", "%Y-%m-%dT%H:%M:%S"):
+        try:
+            parsed = datetime.strptime(text, fmt)
+        except ValueError:
+            continue
+        # «30 Nov» без года — считаем, что это текущий год.
+        return (
+            parsed.date().replace(year=fallback.year)
+            if parsed.year == 1900
+            else parsed.date()
+        )
+    return fallback
 
 
 async def sample(
@@ -114,6 +136,85 @@ async def sample(
         updated += 1
 
     return {"subscriptions": len(tracked), "updated": updated}
+
+
+async def series_for_users(
+    db: Database,
+    panel: Any,
+    user_ids: list[int],
+    days: int = DEFAULT_DAYS,
+    timezone: str = "Europe/Moscow",
+) -> list[dict[str, Any]]:
+    """Трафик по дням: сначала история панели, иначе наши снимки.
+
+    Панель хранит историю с дневной гранулярностью, поэтому график
+    появляется сразу. Снимки (`traffic_daily`) остаются запасным
+    вариантом: панель недоступна или в отчёте нет строк.
+    """
+
+    if not user_ids or days <= 0:
+        return []
+
+    if getattr(panel, "enabled", False):
+        try:
+            points = await _panel_series(panel, user_ids, days, timezone)
+        except RemnawaveError as exc:
+            logger.warning("Remnawave: статистика трафика недоступна: %s", exc)
+        else:
+            if sum(point["bytes"] for point in points) > 0:
+                return points
+
+    return await series(db, user_ids, days, timezone)
+
+
+async def _panel_series(
+    panel: Any,
+    user_ids: list[int],
+    days: int,
+    timezone: str,
+) -> list[dict[str, Any]]:
+    """История панели: суммируем по подпискам и дням."""
+
+    today = _today(timezone)
+    start = today - timedelta(days=days - 1)
+    totals: dict[date, int] = {
+        start + timedelta(days=offset): 0 for offset in range(days)
+    }
+
+    for user_id in user_ids:
+        response = await panel.user_bandwidth(user_id, start, today)
+        categories = response.get("categories") or []
+        values = response.get("sparklineData") or []
+
+        if not values:
+            values = _sum_series(response.get("series") or [])
+        if not values:
+            continue
+
+        for index, value in enumerate(values):
+            day = _parse_day(
+                categories[index] if index < len(categories) else "",
+                start + timedelta(days=index),
+            )
+            if day in totals:
+                totals[day] += int(value or 0)
+
+    return [{"day": day, "bytes": totals[day]} for day in sorted(totals)]
+
+
+def _sum_series(series: list[dict[str, Any]]) -> list[int]:
+    """Сложить данные по нодам, если панель не отдала общий ряд."""
+
+    length = max((len(item.get("data") or []) for item in series), default=0)
+    result = []
+    for index in range(length):
+        total = 0
+        for item in series:
+            data = item.get("data") or []
+            if index < len(data):
+                total += int(data[index] or 0)
+        result.append(total)
+    return result
 
 
 async def series(

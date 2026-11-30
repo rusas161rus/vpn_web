@@ -14,7 +14,7 @@ from typing import Any
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from app import discounts, traffic
+from app import discounts, loyalty, traffic
 from app.auth import COOKIE_SESSION, current_user, display_name
 from app.formatting import (
     country_flag,
@@ -94,8 +94,9 @@ async def cabinet_page(request: Request) -> HTMLResponse | RedirectResponse:
     traffic_rows: list[dict[str, Any]] = []
     traffic_total = 0
     if subscriptions:
-        points = await traffic.series(
+        points = await traffic.series_for_users(
             db,
+            panel,
             [item["id"] for item in subscriptions],
             settings.traffic_days,
             timezone,
@@ -115,7 +116,14 @@ async def cabinet_page(request: Request) -> HTMLResponse | RedirectResponse:
         traffic_max = 1
 
     active = await discounts.active(db, telegram_id)
-    rows = await discounts.history(db, telegram_id)
+    manual_rows = await discounts.history(db, telegram_id)
+    usage_rows = await loyalty.usages(db, telegram_id=telegram_id, limit=20)
+
+    history: list[tuple[datetime, dict[str, Any]]] = [
+        (row["created_at"], _discount_row(row, timezone)) for row in manual_rows
+    ]
+    history += [(row["created_at"], _usage_row(row, timezone)) for row in usage_rows]
+    history.sort(key=lambda item: item[0], reverse=True)
 
     return render(
         request,
@@ -139,7 +147,7 @@ async def cabinet_page(request: Request) -> HTMLResponse | RedirectResponse:
             "traffic_days": settings.traffic_days,
             "traffic_empty": traffic_total == 0,
             "discount": _discount_card(active, timezone),
-            "discount_history": [_discount_row(row, timezone) for row in rows],
+            "discount_history": [item[1] for item in history],
         },
     )
 
@@ -250,6 +258,19 @@ def _discount_card(
             if discount["expires_at"]
             else "без срока"
         ),
+    }
+
+
+def _usage_row(row: dict[str, Any], timezone: str) -> dict[str, Any]:
+    """Строка истории: реферальная скидка была применена."""
+
+    created = to_local(row["created_at"], timezone)
+    return {
+        "percent": row["percent"],
+        "created_at": created,
+        "expires_at": "—",
+        "used_at": created,
+        "status": "использована",
     }
 
 

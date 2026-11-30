@@ -23,7 +23,7 @@ Nginx Proxy Manager (TLS и домен на нём, в compose его нет).
 | [app/loyalty.py](app/loyalty.py) | Приглашённые, процент за человека, итоговая цена |
 | [app/cash.py](app/cash.py) | Касса: операции, остаток, хостинги и оплата |
 | [app/remnawave.py](app/remnawave.py) | Read-only клиент панели: подписки, устройства, ноды |
-| [app/traffic.py](app/traffic.py) | Трафик по дням: часовые снимки счётчика и прирост |
+| [app/traffic.py](app/traffic.py) | Трафик по дням: история панели, запасной вариант — свои снимки |
 | [app/cache.py](app/cache.py) | TTL-кэш ответов панели (60 секунд) |
 | [app/botconfig.py](app/botconfig.py) | Флаги бота и последний пульс |
 | [app/botapi.py](app/botapi.py) | `/api/v1/discounts`, `/bot/config`, `/bot/heartbeat` |

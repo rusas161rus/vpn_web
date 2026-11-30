@@ -173,3 +173,64 @@ def test_settings_require_csrf(logged_client: TestClient) -> None:
     )
 
     assert response.status_code == 403
+
+
+def test_summary_has_use_button(
+    logged_client: TestClient,
+    fake_db: FakeDatabase,
+) -> None:
+    fake_db.add_referral(ADMIN_TELEGRAM_ID, count=2)
+
+    page = logged_client.get("/admin/discounts")
+
+    assert f"/admin/discounts/loyalty/{ADMIN_TELEGRAM_ID}/use" in page.text
+
+
+def test_use_loyalty_keeps_history(
+    logged_client: TestClient,
+    fake_db: FakeDatabase,
+) -> None:
+    fake_db.add_referral(ADMIN_TELEGRAM_ID, count=3)
+
+    response = logged_client.post(
+        f"/admin/discounts/loyalty/{ADMIN_TELEGRAM_ID}/use",
+        data={"csrf": csrf(logged_client)},
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    assert response.headers["location"].endswith("ok=loyalty_used")
+    # история сохранилась: процент и число приглашённых зафиксированы
+    assert fake_db.loyalty_usages[0]["percent"] == 30
+    assert fake_db.loyalty_usages[0]["referrals"] == 3
+    # скидка больше не действует
+    assert discount(logged_client)["has_discount"] is False
+    # видна в истории админки и в кабинете
+    assert "лояльность" in logged_client.get("/admin/discounts").text
+    assert "использована" in logged_client.get("/cabinet").text
+
+
+def test_new_referrals_after_use_start_from_zero(
+    logged_client: TestClient,
+    fake_db: FakeDatabase,
+) -> None:
+    fake_db.add_referral(ADMIN_TELEGRAM_ID, count=2)
+    logged_client.post(
+        f"/admin/discounts/loyalty/{ADMIN_TELEGRAM_ID}/use",
+        data={"csrf": csrf(logged_client)},
+    )
+
+    fake_db.add_referral(ADMIN_TELEGRAM_ID, count=1)
+
+    assert discount(logged_client)["percent"] == 10
+
+
+def test_use_without_discount_reports_nothing(logged_client: TestClient) -> None:
+    response = logged_client.post(
+        f"/admin/discounts/loyalty/{ADMIN_TELEGRAM_ID}/use",
+        data={"csrf": csrf(logged_client)},
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    assert response.headers["location"].endswith("ok=nothing")

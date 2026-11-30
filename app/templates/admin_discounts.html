@@ -115,7 +115,7 @@
       <thead>
         <tr>
           <th>Telegram ID</th><th>Username</th><th>Приглашено</th>
-          <th>За друзей</th><th>Ручная</th><th>Итого</th><th>Цена</th>
+          <th>За друзей</th><th>Ручная</th><th>Итого</th><th>Цена</th><th></th>
         </tr>
       </thead>
       <tbody>
@@ -128,6 +128,14 @@
           <td>{% if row.manual_percent %}−{{ row.manual_percent }}%{% else %}—{% endif %}</td>
           <td><span class="badge badge--active">−{{ row.percent }}%</span></td>
           <td>{{ row.final_price }}</td>
+          <td class="table__actions">
+            {% if row.can_use %}
+            <form method="post" action="/admin/discounts/loyalty/{{ row.telegram_id }}/use">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <button class="btn btn-ghost btn-small" type="submit">Использована</button>
+            </form>
+            {% endif %}
+          </td>
         </tr>
         {% endfor %}
       </tbody>
@@ -166,11 +174,11 @@
               <input type="hidden" name="csrf" value="{{ csrf }}">
               <button class="btn btn-danger btn-small" type="submit">Удалить</button>
             </form>
-            {% else %}
+            {% elif row.kind_key == 'manual' %}
             {% if row.active %}
             <form method="post" action="/admin/discounts/{{ row.id }}/use">
               <input type="hidden" name="csrf" value="{{ csrf }}">
-              <button class="btn btn-ghost btn-small" type="submit">Погасить</button>
+              <button class="btn btn-ghost btn-small" type="submit">Использована</button>
             </form>
             {% endif %}
             <form method="post" action="/admin/discounts/{{ row.id }}/delete">

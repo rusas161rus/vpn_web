@@ -68,10 +68,15 @@ async def save_settings(
 
 
 async def count(db: Database, telegram_id: int) -> int:
-    """Сколько человек пригласил пользователь."""
+    """Сколько человек пригласил пользователь (непогашенных)."""
 
     value = await db.fetchval(
-        "SELECT count(*) FROM referrals WHERE referrer_telegram_id = $1",
+        """
+        SELECT count(*)
+          FROM referrals
+         WHERE referrer_telegram_id = $1
+           AND redeemed_at IS NULL
+        """,
         telegram_id,
     )
     return int(value or 0)
@@ -137,14 +142,74 @@ async def delete(db: Database, referral_id: int) -> bool:
     return bool(deleted)
 
 
+async def use(
+    db: Database, telegram_id: int, admin_telegram_id: int
+) -> dict[str, Any] | None:
+    """Применить накопленную скидку.
+
+    Записываем использование (история не пропадает), затем гасим текущие
+    приглашения — скидка начинает копиться заново со следующего человека.
+    """
+
+    current = await discount(db, telegram_id)
+    if current is None:
+        return None
+
+    row = await db.fetchrow(
+        """
+        INSERT INTO loyalty_usages (telegram_id, percent, referrals, created_by)
+        VALUES ($1, $2, $3, $4)
+        RETURNING id, telegram_id, percent, referrals, created_at
+        """,
+        telegram_id,
+        current["percent"],
+        current["referrals"],
+        admin_telegram_id,
+    )
+    await db.execute(
+        """
+        UPDATE referrals
+           SET redeemed_at = now(), redeemed_by = $2
+         WHERE referrer_telegram_id = $1
+           AND redeemed_at IS NULL
+        """,
+        telegram_id,
+        admin_telegram_id,
+    )
+    return dict(row) if row is not None else None
+
+
+async def usages(
+    db: Database,
+    *,
+    telegram_id: int | None = None,
+    limit: int = 100,
+) -> list[dict[str, Any]]:
+    """История применённых реферальных скидок."""
+
+    rows = await db.fetch(
+        """
+        SELECT id, telegram_id, percent, referrals, created_at
+          FROM loyalty_usages
+         WHERE ($2::bigint IS NULL OR telegram_id = $2)
+         ORDER BY id DESC
+         LIMIT $1
+        """,
+        limit,
+        telegram_id,
+    )
+    return [dict(row) for row in rows]
+
+
 async def recent(db: Database, limit: int = 50) -> list[dict[str, Any]]:
-    """Последние приглашения — для админки."""
+    """Текущие приглашения, которые ещё не пошли в скидку."""
 
     rows = await db.fetch(
         """
         SELECT id, referrer_telegram_id, invited_telegram_id,
                invited_name, created_at
           FROM referrals
+         WHERE redeemed_at IS NULL
          ORDER BY id DESC
          LIMIT $1
         """,
@@ -165,6 +230,7 @@ async def summary(db: Database, limit: int = 50) -> list[dict[str, Any]]:
           FROM referrals AS referral
           LEFT JOIN users AS account
             ON account.telegram_id = referral.referrer_telegram_id
+         WHERE referral.redeemed_at IS NULL
          GROUP BY referral.referrer_telegram_id, account.username
          ORDER BY people DESC, referral.referrer_telegram_id
          LIMIT $1

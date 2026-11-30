@@ -57,6 +57,8 @@ class FakeDatabase:
         }
         self.referrals: list[dict[str, Any]] = []
         self.next_referral_id = 1
+        self.loyalty_usages: list[dict[str, Any]] = []
+        self.next_usage_id = 1
 
         # Трафик по дням: состояние счётчика и дневные приросты
         self.traffic_state: dict[int, int] = {}
@@ -182,6 +184,8 @@ class FakeDatabase:
             return self.loyalty
         if "INSERT INTO referrals" in sql:
             return self._add_referral(*args)
+        if "INSERT INTO loyalty_usages" in sql:
+            return self._add_usage(*args)
         if "INSERT INTO discounts" in sql:
             return self._create_discount(*args)
         if "FROM discounts" in sql and "ORDER BY percent DESC" in sql:
@@ -194,10 +198,13 @@ class FakeDatabase:
     async def fetch(self, query: str, *args: Any) -> list[dict[str, Any]]:
         sql = _flat(query)
 
+        if "FROM loyalty_usages" in sql:
+            return self._usage_list(args[1], int(args[0]))
         if "FROM referrals" in sql and "GROUP BY" in sql:
             return self._referral_summary(int(args[0]))
         if "FROM referrals" in sql:
-            return list(reversed(self.referrals))[: int(args[0])]
+            active = [row for row in self.referrals if not row["redeemed_at"]]
+            return list(reversed(active))[: int(args[0])]
         if "FROM traffic_daily" in sql:
             return self._traffic_points(set(args[0]), args[1])
         if "FROM traffic_state" in sql:
@@ -283,6 +290,15 @@ class FakeDatabase:
             )
             return "INSERT 0 1"
 
+        if "UPDATE referrals" in sql:
+            for row in self.referrals:
+                if (
+                    row["referrer_telegram_id"] == int(args[0])
+                    and not row["redeemed_at"]
+                ):
+                    row["redeemed_at"] = datetime.now(UTC)
+            return "UPDATE 1"
+
         if "UPDATE loyalty_settings" in sql:
             self.loyalty = {
                 "percent_per_referral": int(args[0]),
@@ -326,6 +342,7 @@ class FakeDatabase:
             "invited_name": invited_name,
             "created_at": datetime.now(UTC),
             "created_by": created_by,
+            "redeemed_at": None,
         }
         self.next_referral_id += 1
         self.referrals.append(row)
@@ -344,12 +361,43 @@ class FakeDatabase:
 
     def _referral_count(self, telegram_id: int) -> int:
         return sum(
-            1 for row in self.referrals if row["referrer_telegram_id"] == telegram_id
+            1
+            for row in self.referrals
+            if row["referrer_telegram_id"] == telegram_id and not row["redeemed_at"]
         )
+
+    def _add_usage(
+        self,
+        telegram_id: int,
+        percent: int,
+        referrals: int,
+        created_by: int,
+    ) -> dict[str, Any]:
+        row = {
+            "id": self.next_usage_id,
+            "telegram_id": int(telegram_id),
+            "percent": int(percent),
+            "referrals": int(referrals),
+            "created_at": datetime.now(UTC),
+            "created_by": created_by,
+        }
+        self.next_usage_id += 1
+        self.loyalty_usages.append(row)
+        return row
+
+    def _usage_list(self, telegram_id: Any, limit: int) -> list[dict[str, Any]]:
+        rows = [
+            row
+            for row in self.loyalty_usages
+            if telegram_id is None or row["telegram_id"] == int(telegram_id)
+        ]
+        return list(reversed(rows))[:limit]
 
     def _referral_summary(self, limit: int) -> list[dict[str, Any]]:
         grouped: dict[int, dict[str, Any]] = {}
         for row in self.referrals:
+            if row["redeemed_at"]:
+                continue
             item = grouped.setdefault(
                 row["referrer_telegram_id"],
                 {

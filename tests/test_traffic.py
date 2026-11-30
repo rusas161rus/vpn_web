@@ -123,3 +123,83 @@ def test_baseline_does_not_add_traffic(fake_db: FakeDatabase) -> None:
     assert result["updated"] == 0
     assert fake_db.traffic_state[7] == 9000
     assert fake_db.traffic_daily == []
+
+
+class BandwidthPanel:
+    """Заглушка отчёта панели по трафику пользователя."""
+
+    enabled = True
+
+    def __init__(self, response: dict[str, Any], *, fail: bool = False) -> None:
+        self._response = response
+        self._fail = fail
+
+    async def user_bandwidth(self, user_id: int, start: Any, end: Any) -> dict:
+        if self._fail:
+            from app.remnawave import RemnawaveError
+
+            raise RemnawaveError(500, "панель недоступна")
+        return self._response
+
+
+def test_panel_history_is_used(fake_db: FakeDatabase) -> None:
+    current = today()
+    start = current - timedelta(days=2)
+    panel = BandwidthPanel(
+        {
+            "categories": [start.isoformat(), (start + timedelta(days=1)).isoformat()],
+            "sparklineData": [100, 200],
+        }
+    )
+
+    points = asyncio.run(traffic.series_for_users(fake_db, panel, [7], 3, MSK))
+
+    assert len(points) == 3
+    assert points[0]["bytes"] == 100
+    assert points[1]["bytes"] == 200
+    assert points[2]["bytes"] == 0
+
+
+def test_panel_history_sums_series_without_sparkline(fake_db: FakeDatabase) -> None:
+    current = today()
+    panel = BandwidthPanel(
+        {
+            "categories": [current.isoformat()],
+            "series": [{"data": [100]}, {"data": [200]}],
+        }
+    )
+
+    points = asyncio.run(traffic.series_for_users(fake_db, panel, [7], 1, MSK))
+
+    assert points[0]["bytes"] == 300
+
+
+def test_panel_history_parses_short_month_names(fake_db: FakeDatabase) -> None:
+    current = today()
+    label = f"{current.day} {current.strftime('%b')}"
+    panel = BandwidthPanel({"categories": [label], "sparklineData": [42]})
+
+    points = asyncio.run(traffic.series_for_users(fake_db, panel, [7], 1, MSK))
+
+    assert points[0]["bytes"] == 42
+
+
+def test_panel_failure_falls_back_to_samples(fake_db: FakeDatabase) -> None:
+    current = today()
+    fake_db.traffic_daily = [{"remnawave_user_id": 7, "day": current, "bytes": 500}]
+    panel = BandwidthPanel({}, fail=True)
+
+    points = asyncio.run(traffic.series_for_users(fake_db, panel, [7], 3, MSK))
+
+    assert points[-1]["bytes"] == 500
+
+
+def test_empty_panel_report_falls_back_to_samples(fake_db: FakeDatabase) -> None:
+    current = today()
+    fake_db.traffic_daily = [{"remnawave_user_id": 7, "day": current, "bytes": 700}]
+
+    points = asyncio.run(
+        traffic.series_for_users(fake_db, BandwidthPanel({}), [7], 3, MSK)
+    )
+
+    assert points[-1]["bytes"] == 700

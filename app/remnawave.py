@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from datetime import date
 from typing import Any
 
 import httpx
@@ -168,3 +169,27 @@ class RemnawaveClient:
             return (data or {}).get("response") or []
 
         return await self._cache.get("nodes", load)
+
+    async def user_bandwidth(
+        self,
+        user_id: int,
+        start: date,
+        end: date,
+    ) -> dict[str, Any]:
+        """Трафик пользователя по дням из панели.
+
+        Панель хранит историю с дневной гранулярностью (UTC), поэтому
+        в кабинете можно показать график сразу, не дожидаясь замеров.
+        """
+
+        async def load() -> dict[str, Any]:
+            data = await self._get(
+                f"/api/bandwidth-stats/users/{user_id}",
+                params={"start": start.isoformat(), "end": end.isoformat()},
+            )
+            return (data or {}).get("response") or {}
+
+        return await self._cache.get(
+            f"bandwidth:{user_id}:{start}:{end}",
+            load,
+        )
