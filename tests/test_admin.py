@@ -626,4 +626,6 @@ def test_history_shows_both_subscriptions(fake_db: FakeDatabase) -> None:
         page = client.get("/admin/discounts")
 
     assert "admin_sub · id 42" in page.text
-    assert "555000111</code> · friend_sub · id 57" in page.text
+    assert "friend_sub · id 57" in page.text
+    assert "Приглашённый" in page.text
+    assert "Комментарий" in page.text

@@ -164,7 +164,7 @@
       <thead>
         <tr>
           <th>Дата</th><th>Тип</th><th>Кому</th><th>Скидка</th>
-          <th>Основание</th><th>Статус</th><th></th>
+          <th>Приглашённый</th><th>Комментарий</th><th>Статус</th><th></th>
         </tr>
       </thead>
       <tbody>
@@ -176,20 +176,24 @@
               {{ row.kind }}
             </span>
           </td>
-          <td><code>{{ row.telegram_id }}</code>
+          <td>
+            <code>{{ row.telegram_id }}</code>
             {% if row.subscription_name %}
             <div class="muted small">{{ row.subscription_name }} · id {{ row.subscription_id }}</div>
             {% endif %}
           </td>
           <td>{{ row.detail }}</td>
-          <td class="wrap">
-            {{ row.basis }}
-            {% if row.kind_key == 'referral' and row.invited_telegram_id %}
-            <div class="muted small">
-              <code>{{ row.invited_telegram_id }}</code>{% if row.invited_subscription_name %} · {{ row.invited_subscription_name }}{% endif %}{% if row.invited_subscription_id %} · id {{ row.invited_subscription_id }}{% endif %}
-            </div>
+          <td>
+            {% if row.invited_telegram_id %}
+            <code>{{ row.invited_telegram_id }}</code>
+            {% if row.invited_subscription_name %}
+            <div class="muted small">{{ row.invited_subscription_name }} · id {{ row.invited_subscription_id }}</div>
+            {% endif %}
+            {% else %}
+            —
             {% endif %}
           </td>
+          <td class="wrap">{{ row.basis }}</td>
           <td><span class="badge badge--{{ row.status_key }}">{{ row.status }}</span></td>
           <td class="table__actions">
             {% if row.kind_key == 'referral' %}
