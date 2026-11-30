@@ -186,7 +186,7 @@
             {{ row.basis }}
             {% if row.kind_key == 'referral' and row.invited_telegram_id %}
             <div class="muted small">
-              приглашённый: <code>{{ row.invited_telegram_id }}</code>{% if row.invited_subscription_name %} · {{ row.invited_subscription_name }}{% endif %}{% if row.invited_subscription_id %} · id {{ row.invited_subscription_id }}{% endif %}
+              <code>{{ row.invited_telegram_id }}</code>{% if row.invited_subscription_name %} · {{ row.invited_subscription_name }}{% endif %}{% if row.invited_subscription_id %} · id {{ row.invited_subscription_id }}{% endif %}
             </div>
             {% endif %}
           </td>
