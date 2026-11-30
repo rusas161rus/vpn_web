@@ -1,0 +1,94 @@
+# Самодостаточный запуск кабинета: web + PostgreSQL.
+#
+#   docker compose up -d --build                 — первый запуск из исходников
+#   docker compose pull && docker compose up -d  — обновление из GHCR
+#
+# TLS и домен — на Nginx Proxy Manager (он уже развёрнут на сервере и в этот
+# compose не входит). Наружу публикуется только порт приложения.
+#
+# Имя проекта зафиксировано, поэтому контейнеры, сеть и тома создаются
+# с одинаковыми именами независимо от каталога, где лежит этот файл.
+# Данные живут в именованных томах, а не в папках рядом с compose.
+name: vpn-web
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  db:
+    # PostgreSQL 18: путь данных включает мажорную версию (см. volumes ниже).
+    image: postgres:18-alpine
+    container_name: vpn-web-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-vpn_web}
+      POSTGRES_USER: ${DB_USER:-vpn_web}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Заполните DB_PASSWORD в .env}
+    volumes:
+      # В образе 18+ PGDATA=/var/lib/postgresql/18/docker, а VOLUME объявлен
+      # на /var/lib/postgresql. Монтировать нужно именно его: при монтировании
+      # в /var/lib/postgresql/data данные уйдут в анонимный том.
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    logging: *default-logging
+
+  web:
+    # Образ собирается в CI и публикуется в GHCR. Пока образа нет,
+    # используйте `docker compose up -d --build`.
+    image: ${WEB_IMAGE:-ghcr.io/rusas161rus/vpn_web:latest}
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    container_name: vpn-web
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      # Порт приложения для Nginx Proxy Manager. PUBLISH_BIND=127.0.0.1 —
+      # если NPM ходит на host.docker.internal; 0.0.0.0 — по IP сервера.
+      - "${PUBLISH_BIND:-0.0.0.0}:${PUBLISH_PORT:-8000}:8000"
+    volumes:
+      # Настройки берутся из .env рядом с compose (или из ENV_FILE).
+      - ${ENV_FILE:-./.env}:/app/.env:ro
+    environment:
+      # Внутри docker-сети база доступна по имени сервиса и без TLS.
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_NAME: ${DB_NAME:-vpn_web}
+      DB_USER: ${DB_USER:-vpn_web}
+      DB_PASSWORD: ${DB_PASSWORD:?Заполните DB_PASSWORD в .env}
+      DB_SSLMODE: disable
+      TZ: ${TZ:-Europe/Moscow}
+    # Приложение ничего не пишет на диск: логи идут в stdout.
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    cpus: 0.50
+    pids_limit: 128
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.healthcheck"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    logging: *default-logging
+
+volumes:
+  pgdata:
+    name: vpn-web-pgdata
+
+networks:
+  default:
+    name: vpn-web-net

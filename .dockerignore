@@ -1,0 +1,15 @@
+# В образ попадает только код приложения и requirements.txt.
+.git
+.gitignore
+.github
+.venv
+**/__pycache__
+**/*.py[cod]
+.ruff_cache
+.mypy_cache
+.pytest_cache
+tests
+deploy
+docs
+*.md
+.env

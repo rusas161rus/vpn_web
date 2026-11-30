@@ -1,0 +1,140 @@
+"""Точка входа: FastAPI-приложение, проверка живости и запуск uvicorn.
+
+Модуль намеренно не создаёт приложение на импорте: настройки читаются
+только когда приложение действительно поднимается. Так тесты могут
+собрать `create_app()` со своими настройками, не читая `.env`.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import uvicorn
+from fastapi import FastAPI, Request, Response
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import ValidationError
+
+from app.config import Settings
+from app.db import Database
+from app.logger import setup_logging
+from app.web import router as web_router
+
+logger = logging.getLogger(__name__)
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+# Заголовки безопасности: один раз на всё приложение, в том числе на 404.
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Permissions-Policy": "geolocation=(), microphone=(), camera=()",
+    "Content-Security-Policy": (
+        "default-src 'self'; img-src 'self' data:; style-src 'self'; "
+        "script-src 'self'; base-uri 'none'; form-action 'self'; "
+        "frame-ancestors 'none'"
+    ),
+}
+
+
+async def security_headers(
+    request: Request,
+    call_next: Callable[[Request], Awaitable[Response]],
+) -> Response:
+    """Добавить заголовки безопасности ко всем ответам."""
+
+    response = await call_next(request)
+    for name, value in SECURITY_HEADERS.items():
+        response.headers.setdefault(name, value)
+    return response
+
+
+def create_app(
+    settings: Settings | None = None,
+    database: Database | None = None,
+) -> FastAPI:
+    """Собрать приложение: настройки, БД, статика, страницы.
+
+    Аргумент `database` существует для тестов: подменяем БД заглушкой
+    и не поднимаем PostgreSQL.
+    """
+
+    settings = settings or Settings()  # type: ignore[call-arg]
+    setup_logging(settings.log_level)
+    db = database or Database(settings)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        await db.start()
+        logger.info("Приложение запущено: %s", settings.web_base_url)
+        try:
+            yield
+        finally:
+            await db.close()
+
+    app = FastAPI(
+        title=settings.app_name,
+        lifespan=lifespan,
+        docs_url="/docs" if settings.docs_enabled else None,
+        redoc_url=None,
+        openapi_url="/openapi.json" if settings.docs_enabled else None,
+    )
+    app.state.settings = settings
+    app.state.db = db
+
+    app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+    app.middleware("http")(security_headers)
+    app.include_router(web_router)
+
+    @app.get("/healthz", include_in_schema=False)
+    async def healthz() -> JSONResponse:
+        """Живость приложения и доступность БД — для мониторинга и Docker."""
+
+        healthy = await db.ping()
+        return JSONResponse(
+            {
+                "status": "ok" if healthy else "degraded",
+                "database": "ok" if healthy else "down",
+            },
+            status_code=200 if healthy else 503,
+        )
+
+    return app
+
+
+def load_settings() -> Settings:
+    """Прочитать настройки и объяснить человеку, чего не хватает в `.env`."""
+
+    try:
+        return Settings()  # type: ignore[call-arg]
+    except ValidationError as exc:
+        setup_logging("ERROR")
+        for error in exc.errors():
+            field = ".".join(str(part) for part in error["loc"]) or "?"
+            logger.error("Настройки: %s — %s", field.upper(), error["msg"])
+        raise SystemExit(1) from None
+
+
+def main() -> None:
+    """Запуск в контейнере: `python -m app.main`."""
+
+    settings = load_settings()
+    logger.info("Старт: %s", settings.public_summary())
+    uvicorn.run(
+        "app.main:create_app",
+        factory=True,
+        host=settings.web_host,
+        port=settings.web_port,
+        proxy_headers=True,
+        forwarded_allow_ips="*",
+        server_header=False,
+        log_config=None,
+    )
+
+
+if __name__ == "__main__":
+    main()
