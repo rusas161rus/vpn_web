@@ -206,11 +206,10 @@ body {
 }
 
 .topbar__brand img {
-  width: 32px;
-  height: 32px;
-  padding: 3px;
-  background: #fff;
+  width: 34px;
+  height: 34px;
   border-radius: 9px;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
 }
 
 .card-wide {
