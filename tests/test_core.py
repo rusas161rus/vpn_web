@@ -43,9 +43,11 @@ def test_public_summary_hides_secrets() -> None:
 
 
 def test_migrations_are_numbered_uniquely() -> None:
-    versions = [
-        int(path.name.split("_", 1)[0]) for path in MIGRATIONS_DIR.glob("*.sql")
-    ]
+    # glob не гарантирует порядок (на Linux файлы идут как получится),
+    # поэтому сначала сортируем по имени — так же, как это делает приложение.
+    paths = sorted(MIGRATIONS_DIR.glob("*.sql"))
+    versions = [int(path.name.split("_", 1)[0]) for path in paths]
+
     assert versions, "в app/migrations нет ни одного .sql"
     assert len(versions) == len(set(versions)), "номера миграций дублируются"
     assert versions == sorted(versions), "миграции должны идти по возрастанию"
