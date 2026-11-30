@@ -32,6 +32,9 @@ DISCOUNTS_PAGE = 10
 # Журнал действий: только последние события, без раскрытия.
 AUDIT_PAGE = 30
 
+# Сколько минут после последнего запроса человек считается «онлайн».
+ONLINE_WINDOW_MINUTES = 15
+
 # Сообщения после успешных действий: код в ссылке, текст здесь.
 FLASH = {
     "flags": "Настройки бота сохранены.",
@@ -94,7 +97,11 @@ def _to_int(value: str) -> int | None:
 
 
 async def _stats(db: Any) -> dict[str, int]:
-    """Счётчики для шапки админки."""
+    """Счётчики для шапки админки.
+
+    «Онлайн» — те, кто пользовался кабинетом последние 15 минут
+    (`cabinet_sessions.last_used_at` обновляется при каждом запросе).
+    """
 
     row = await db.fetchrow(
         """
@@ -109,12 +116,20 @@ async def _stats(db: Any) -> dict[str, int]:
                          WHERE redeemed_at IS NULL
                        ) AS active) AS active_discounts,
                (SELECT count(*) FROM cabinet_sessions
-                 WHERE expires_at > now()) AS sessions
-        """
+                 WHERE expires_at > now()) AS sessions,
+               (SELECT count(DISTINCT telegram_id) FROM cabinet_sessions
+                 WHERE expires_at > now()
+                   AND last_used_at > now()
+                       - make_interval(mins => $1::int)) AS online
+        """,
+        ONLINE_WINDOW_MINUTES,
     )
     if row is None:
-        return {"users": 0, "active_discounts": 0, "sessions": 0}
-    return {key: int(row[key]) for key in ("users", "active_discounts", "sessions")}
+        return {"users": 0, "active_discounts": 0, "sessions": 0, "online": 0}
+    return {
+        key: int(row[key])
+        for key in ("users", "active_discounts", "sessions", "online")
+    }
 
 
 @router.get("/admin", response_model=None)

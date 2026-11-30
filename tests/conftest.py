@@ -154,12 +154,14 @@ class FakeDatabase:
             "telegram_id": telegram_id,
             "created_at": now,
             "expires_at": now + timedelta(seconds=ttl_seconds),
+            "last_used_at": now,
         }
 
     async def cabinet_session_user(self, token_hash: str) -> dict[str, Any] | None:
         session = self.cabinet_sessions.get(token_hash)
         if session is None or session["expires_at"] <= datetime.now(UTC):
             return None
+        session["last_used_at"] = datetime.now(UTC)
         user = self.users.get(int(session["telegram_id"]))
         if user is None:
             return None
@@ -386,10 +388,18 @@ class FakeDatabase:
         sessions = sum(
             1 for s in self.cabinet_sessions.values() if s["expires_at"] > now
         )
+        online_ids = {
+            int(session["telegram_id"])
+            for session in self.cabinet_sessions.values()
+            if session["expires_at"] > now
+            and session.get("last_used_at") is not None
+            and session["last_used_at"] > now - timedelta(minutes=15)
+        }
         return {
             "users": len(self.users),
             "active_discounts": len(active_ids),
             "sessions": sessions,
+            "online": len(online_ids),
         }
 
     def _add_referral(

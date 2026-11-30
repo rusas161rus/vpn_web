@@ -487,6 +487,45 @@ def test_active_discounts_counts_referrals(
     assert match.group(1) == "1"
 
 
+def test_dashboard_shows_online_count(
+    logged_client: TestClient,
+    fake_db: FakeDatabase,
+) -> None:
+    """«Онлайн» — люди с недавней активностью, а не все открытые сессии."""
+
+    import re
+    from datetime import UTC, datetime, timedelta
+
+    now = datetime.now(UTC)
+    fake_db.users[555000111] = {
+        "telegram_id": 555000111,
+        "username": "friend",
+        "first_seen_at": now,
+        "last_seen_at": now,
+    }
+    fake_db.cabinet_sessions["stale"] = {
+        "telegram_id": 555000111,
+        "created_at": now,
+        "expires_at": now + timedelta(days=14),
+        # Сессия жива, но человек заходил два часа назад.
+        "last_used_at": now - timedelta(hours=2),
+    }
+
+    page = logged_client.get("/admin")
+
+    online = re.search(
+        r'stat__value">(\d+)</span>\s*<span class="stat__label">онлайн сейчас</span>',
+        page.text,
+    )
+    sessions = re.search(
+        r'stat__value">(\d+)</span>\s*<span class="stat__label">сессий</span>',
+        page.text,
+    )
+
+    assert online is not None and online.group(1) == "1"
+    assert sessions is not None and sessions.group(1) == "2"
+
+
 def test_announcement_saved_and_shown(
     logged_client: TestClient,
     fake_db: FakeDatabase,
