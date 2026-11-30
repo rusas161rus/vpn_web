@@ -117,7 +117,7 @@
       <thead>
         <tr>
           <th>Сервер</th><th>Статус</th><th>Подключений</th>
-          <th>Нагрузка</th><th>Память</th>
+          <th>Скорость</th><th>Трафик</th>
         </tr>
       </thead>
       <tbody>
@@ -130,8 +130,8 @@
             </span>
           </td>
           <td>{{ node.users }}</td>
-          <td>{{ node.load }}</td>
-          <td>{{ node.memory }}</td>
+          <td>{{ node.speed }}</td>
+          <td>{{ node.traffic }}</td>
         </tr>
         {% endfor %}
       </tbody>

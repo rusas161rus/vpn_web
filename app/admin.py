@@ -91,9 +91,15 @@ async def _stats(db: Any) -> dict[str, int]:
     row = await db.fetchrow(
         """
         SELECT (SELECT count(*) FROM users) AS users,
-               (SELECT count(*) FROM discounts
-                 WHERE used_at IS NULL
-                   AND (expires_at IS NULL OR expires_at > now())) AS active_discounts,
+               (SELECT count(*)
+                  FROM (
+                        SELECT telegram_id FROM discounts
+                         WHERE used_at IS NULL
+                           AND (expires_at IS NULL OR expires_at > now())
+                        UNION
+                        SELECT referrer_telegram_id FROM referrals
+                         WHERE redeemed_at IS NULL
+                       ) AS active) AS active_discounts,
                (SELECT count(*) FROM cabinet_sessions
                  WHERE expires_at > now()) AS sessions
         """

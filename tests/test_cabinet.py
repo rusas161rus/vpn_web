@@ -36,8 +36,16 @@ NODE = {
     "countryCode": "NL",
     "isConnected": True,
     "usersOnline": 12,
+    "isTrafficTrackingActive": True,
+    "trafficLimitBytes": 20 * 1024**3,
+    "trafficUsedBytes": 5 * 1024**3,
     "system": {
-        "stats": {"memoryUsed": 1024**3, "memoryFree": 3 * 1024**3, "loadAvg": [0.42]}
+        "stats": {
+            "memoryUsed": 1024**3,
+            "memoryFree": 3 * 1024**3,
+            "loadAvg": [0.42],
+            "interface": {"rxBytesPerSec": 1_500_000, "txBytesPerSec": 500_000},
+        }
     },
 }
 
@@ -112,7 +120,10 @@ def test_cabinet_shows_servers() -> None:
 
     assert "Амстердам" in page.text
     assert "онлайн" in page.text
-    assert "0.42" in page.text
+    # Скорость канала: (1 500 000 + 500 000) байт/с × 8 = 16 Мбит/с
+    assert "16.0 Мбит/с" in page.text
+    # Лимит трафика ноды: 5 ГБ из 20 ГБ
+    assert "5.00 ГБ / 20.00 ГБ" in page.text
 
 
 def test_cabinet_survives_panel_failure() -> None:

@@ -348,18 +348,23 @@ class FakeDatabase:
 
     def _stats(self) -> dict[str, int]:
         now = datetime.now(UTC)
-        active = sum(
-            1
+        active_ids = {
+            int(row["telegram_id"])
             for row in self.discounts
             if row["used_at"] is None
             and (row["expires_at"] is None or row["expires_at"] > now)
+        }
+        active_ids.update(
+            row["referrer_telegram_id"]
+            for row in self.referrals
+            if not row["redeemed_at"]
         )
         sessions = sum(
             1 for s in self.cabinet_sessions.values() if s["expires_at"] > now
         )
         return {
             "users": len(self.users),
-            "active_discounts": active,
+            "active_discounts": len(active_ids),
             "sessions": sessions,
         }
 

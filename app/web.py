@@ -375,31 +375,37 @@ def _device(raw: dict[str, Any], timezone: str) -> dict[str, Any]:
 
 
 def _node(raw: dict[str, Any]) -> dict[str, Any]:
-    """Нода → строка таблицы серверов."""
+    """Нода → строка таблицы серверов: скорость и лимит трафика.
+
+    Пользователю не нужны CPU и память — это администратор смотрит
+    в самой панели. В кабинете показываем только то, что его касается:
+    скорость канала и сколько трафика на ноде израсходовано.
+    """
 
     stats = (raw.get("system") or {}).get("stats") or {}
-    memory_used = int(stats.get("memoryUsed") or 0)
-    memory_total = memory_used + int(stats.get("memoryFree") or 0)
+    interface = stats.get("interface") or {}
+    speed = (
+        (
+            int(interface.get("rxBytesPerSec") or 0)
+            + int(interface.get("txBytesPerSec") or 0)
+        )
+        * 8
+        / 1_000_000
+    )
 
-    load_values = stats.get("loadAvg")
-    load = None
-    if isinstance(load_values, list) and load_values:
-        try:
-            load = float(load_values[0])
-        except (TypeError, ValueError):
-            load = None
+    used = int(raw.get("trafficUsedBytes") or 0)
+    limit = int(raw.get("trafficLimitBytes") or 0)
+    tracked = bool(raw.get("isTrafficTrackingActive")) and limit > 0
 
     return {
         "name": str(raw.get("name") or raw.get("address") or "нода"),
         "flag": country_flag(raw.get("countryCode")),
         "online": bool(raw.get("isConnected")),
         "users": int(raw.get("usersOnline") or 0),
-        "load": f"{load:.2f}" if load is not None else "—",
-        "memory": (
-            f"{human_bytes(memory_used)} / {human_bytes(memory_total)}"
-            if memory_total
-            else "—"
-        ),
+        "speed": f"{speed:.1f} Мбит/с",
+        "traffic": (f"{human_bytes(used)} / {human_bytes(limit)}" if tracked else "—"),
+        "traffic_percent": min(round(used / limit * 100), 100) if tracked else 0,
+        "has_traffic_limit": tracked,
     }
 
 

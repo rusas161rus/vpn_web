@@ -466,3 +466,22 @@ def test_journal_shows_only_thirty_events(
     page = logged_client.get("/admin")
 
     assert page.text.count('<td class="mono">') == 30
+
+
+def test_active_discounts_counts_referrals(
+    logged_client: TestClient,
+    fake_db: FakeDatabase,
+) -> None:
+    import re
+
+    fake_db.add_referral(ADMIN_TELEGRAM_ID, count=2)
+
+    page = logged_client.get("/admin")
+
+    match = re.search(
+        r'stat__value">(\d+)</span>\s*'
+        r'<span class="stat__label">активных скидок</span>',
+        page.text,
+    )
+    assert match is not None
+    assert match.group(1) == "1"
