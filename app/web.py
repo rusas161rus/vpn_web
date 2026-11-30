@@ -137,6 +137,7 @@ async def cabinet_page(request: Request) -> HTMLResponse | RedirectResponse:
             "traffic_max": traffic_max,
             "traffic_total": human_bytes(traffic_total),
             "traffic_days": settings.traffic_days,
+            "traffic_empty": traffic_total == 0,
             "discount": _discount_card(active, timezone),
             "discount_history": [_discount_row(row, timezone) for row in rows],
         },

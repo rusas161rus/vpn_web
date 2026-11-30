@@ -79,8 +79,9 @@ class Settings(BaseSettings):
     remnawave_cache_ttl_seconds: int = 60
 
     # --- Трафик по дням (панель историю не отдаёт) ---
-    # Раз в час снимаем usedTrafficBytes и считаем прирост за день.
-    traffic_sample_interval_seconds: int = 3600
+    # Снимаем usedTrafficBytes раз в 10 минут: чаще — точнее график и
+    # быстрее появляются первые данные.
+    traffic_sample_interval_seconds: int = 600
     traffic_days: int = 14
 
     @property

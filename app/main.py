@@ -106,16 +106,35 @@ async def traffic_loop(
     panel: RemnawaveClient,
     settings: Settings,
 ) -> None:
-    """Раз в час снимать счётчик трафика — иначе история по дням не появится."""
+    """Снимать счётчик трафика: первый раз — базовая линия, дальше прирост.
 
-    await asyncio.sleep(60)
+    Панель не отдаёт историю, поэтому без этих замеров график будет пустым.
+    Первый проход не пишет прирост: за время простоя контейнера он неизвестен.
+    """
+
+    await asyncio.sleep(10)
+    first = True
+
     while True:
         try:
-            result = await traffic.sample(db, panel, settings.display_timezone)
-            if result["updated"]:
+            result = await traffic.sample(
+                db,
+                panel,
+                settings.display_timezone,
+                baseline=first,
+            )
+            if first:
+                logger.info(
+                    "Трафик: базовая линия записана для %s подписок",
+                    result["subscriptions"],
+                )
+            elif result["updated"]:
                 logger.info("Трафик: обновлено подписок %s", result["updated"])
+            first = False
         except Exception:
+            # Ошибку не считаем фатальной: следующий замер повторит попытку.
             logger.exception("Снимок трафика не удался")
+
         await asyncio.sleep(settings.traffic_sample_interval_seconds)
 
 

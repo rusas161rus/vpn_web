@@ -135,3 +135,13 @@ def test_cabinet_shows_daily_traffic() -> None:
 
     assert "Трафик по дням" in page.text
     assert "2.00 ГБ" in page.text
+
+
+def test_cabinet_without_traffic_shows_hint() -> None:
+    """Нет ни одного замера — показываем подсказку, а не 14 нулей."""
+
+    with cabinet_client(FakePanel()) as client:
+        page = client.get("/cabinet")
+
+    assert "Трафик по дням копится" in page.text
+    assert "traffic__row" not in page.text

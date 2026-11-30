@@ -27,8 +27,19 @@ def _today(timezone: str) -> date:
     return datetime.now(ZoneInfo(timezone)).date()
 
 
-async def sample(db: Database, panel: Any, timezone: str) -> dict[str, int]:
-    """Один проход по подпискам: сохранить прирост за текущий день."""
+async def sample(
+    db: Database,
+    panel: Any,
+    timezone: str,
+    *,
+    baseline: bool = False,
+) -> dict[str, int]:
+    """Один проход по подпискам: сохранить прирост за текущий день.
+
+    `baseline=True` — первый замер после старта: прирост за время простоя
+    неизвестен (контейнер мог стоять сутки), поэтому только запоминаем
+    текущий счётчик, чтобы дальше считать от него.
+    """
 
     users = await panel.users_stream()
     # Трафик нужен только тем, кто привязан к Telegram: остальным
@@ -61,7 +72,7 @@ async def sample(db: Database, panel: Any, timezone: str) -> dict[str, int]:
         used = int((user.get("userTraffic") or {}).get("usedTrafficBytes") or 0)
         last = previous.get(user_id)
 
-        if last is None:
+        if baseline or last is None:
             # Первый замер — только базовая линия, прирост пока неизвестен.
             await db.execute(
                 """

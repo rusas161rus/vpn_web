@@ -71,11 +71,11 @@
   </p>
   {% endif %}
 
-  {% if traffic_rows %}
+  {% if traffic_rows and not traffic_empty %}
   <h2 class="section-title">Трафик по дням</h2>
   <p class="muted small">
     Всего за {{ traffic_days }} дней: <strong>{{ traffic_total }}</strong>.
-    Счётчик снимается раз в час, поэтому сегодняшний день ещё растёт.
+    Счётчик снимается раз в 10 минут, поэтому сегодняшний день ещё растёт.
   </p>
   <div class="traffic">
     {% for row in traffic_rows %}
@@ -89,7 +89,10 @@
   {% elif subscriptions %}
   <div class="empty">
     <h2>Трафик по дням копится</h2>
-    <p>Первый замер — в течение часа после запуска, дальше раз в час.</p>
+    <p>
+      Первый замер — сразу после запуска (это базовая линия),
+      данные появятся через 10 минут и дальше обновляются раз в 10 минут.
+    </p>
   </div>
   {% endif %}
 

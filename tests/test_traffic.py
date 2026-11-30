@@ -105,3 +105,21 @@ def test_series_sums_all_subscriptions(fake_db: FakeDatabase) -> None:
 
 def test_series_without_subscriptions(fake_db: FakeDatabase) -> None:
     assert asyncio.run(traffic.series(fake_db, [], 14, MSK)) == []
+
+
+def test_baseline_does_not_add_traffic(fake_db: FakeDatabase) -> None:
+    """Первый замер после старта: прирост за простой неизвестен."""
+
+    fake_db.traffic_state[7] = 5000
+    result = asyncio.run(
+        traffic.sample(
+            fake_db,
+            FakePanel([subscription(used=9000)]),
+            MSK,
+            baseline=True,
+        )
+    )
+
+    assert result["updated"] == 0
+    assert fake_db.traffic_state[7] == 9000
+    assert fake_db.traffic_daily == []
