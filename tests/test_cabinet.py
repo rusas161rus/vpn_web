@@ -66,6 +66,10 @@ class FakePanel:
         self.fail = fail
         self.empty = empty
         self.status = status
+        self.forgotten = 0
+
+    def forget_user(self, telegram_id: int) -> None:
+        self.forgotten += 1
 
     async def users_by_telegram_id(self, telegram_id: int) -> list[dict[str, Any]]:
         if self.fail:
@@ -189,6 +193,17 @@ def test_cabinet_warns_about_disabled_subscription() -> None:
     assert page.status_code == 200
     assert "деактивирована" in page.text
     assert "обратитесь к администратору" in page.text.lower()
+
+
+def test_cabinet_fresh_bypasses_cache() -> None:
+    """«Проверить снова» не ждёт TTL: сбрасываем кэш по человеку."""
+
+    panel = FakePanel(status="ACTIVE")
+    with cabinet_client(panel) as client:
+        page = client.get("/cabinet?fresh=1")
+
+    assert page.status_code == 200
+    assert panel.forgotten == 1
 
 
 def test_cabinet_without_panel_shows_setup_hint() -> None:

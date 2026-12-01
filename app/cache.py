@@ -24,6 +24,11 @@ class TTLCache:
 
         self._items.clear()
 
+    def discard(self, key: str) -> None:
+        """Забыть один ключ: данные панели изменились, ждать TTL незачем."""
+
+        self._items.pop(key, None)
+
     async def get(
         self,
         key: str,

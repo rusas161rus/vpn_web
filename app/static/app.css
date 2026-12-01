@@ -1170,3 +1170,12 @@ body.has-consent-bar {
 .alert__list li {
   margin-bottom: 4px;
 }
+
+.alert__action {
+  margin: 8px 0 0;
+}
+
+.alert__action a {
+  color: inherit;
+  text-decoration: underline;
+}

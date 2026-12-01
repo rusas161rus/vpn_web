@@ -31,6 +31,10 @@ MAX_PAGES = 50
 # поэтому кэш нод короче общего (60 секунд).
 NODES_CACHE_TTL = 15.0
 
+# Статус подписки меняют в панели руками, и человек ждёт результата сразу.
+# Держим кэш по Telegram ID короче общего: 20 секунд вместо 60.
+STATUS_CACHE_TTL = 20.0
+
 
 class RemnawaveError(RuntimeError):
     """Панель ответила ошибкой или недоступна."""
@@ -149,7 +153,13 @@ class RemnawaveClient:
         return await self._cache.get(
             f"tg:{telegram_id}",
             lambda: self._users({"telegramId": str(telegram_id)}),
+            ttl=STATUS_CACHE_TTL,
         )
+
+    def forget_user(self, telegram_id: int) -> None:
+        """Сбросить кэш по человеку: статус в панели только что изменили."""
+
+        self._cache.discard(f"tg:{telegram_id}")
 
     async def users_stream(self) -> list[dict[str, Any]]:
         """Все подписки панели (понадобится для снимков трафика)."""

@@ -163,6 +163,7 @@ async def cabinet_page(
     request: Request,
     ok: str = "",
     err: str = "",
+    fresh: int = 0,
 ) -> HTMLResponse | RedirectResponse:
     """Личный кабинет: подписка, устройства, сервера, скидки, вход без Telegram."""
 
@@ -175,6 +176,10 @@ async def cabinet_page(
     timezone = settings.display_timezone
     db = request.app.state.db
     panel = request.app.state.remnawave
+
+    # «Проверить снова»: статус в панели поменяли только что — кэш не ждём.
+    if fresh:
+        panel.forget_user(telegram_id)
 
     subscriptions: list[dict[str, Any]] = []
     nodes: list[dict[str, Any]] = []
