@@ -124,7 +124,6 @@ async def traffic_loop(
             result = await traffic.sample(
                 db,
                 panel,
-                settings.display_timezone,
                 baseline=first,
             )
             if first:

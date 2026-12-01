@@ -1,9 +1,12 @@
-"""Трафик по дням: снимки накопительного счётчика Remnawave.
+"""Трафик по дням — так же, как считает Remnawave.
 
-Панель не хранит историю, поэтому раз в час:
+Сутки в панели режутся по UTC, поэтому и мы считаем по UTC: иначе день
+на графике не совпадает с днём в панели, а «сегодня» уезжает на сутки.
+
+Панель не хранит историю, поэтому раз в 10 минут:
 1. берём `usedTrafficBytes` по всем подпискам;
 2. сравниваем с прошлым снимком из `traffic_state`;
-3. прирост дописываем в `traffic_daily` за сегодняшний день (МСК).
+3. прирост дописываем в `traffic_daily` за текущий день (UTC).
 
 Сброс счётчика (перевыпуск, ручной сброс в панели) виден по уменьшению
 значения — прирост в такой момент неизвестен, пишем ноль и запоминаем
@@ -13,9 +16,8 @@
 from __future__ import annotations
 
 import logging
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
-from zoneinfo import ZoneInfo
 
 from app.db import Database
 from app.remnawave import RemnawaveError
@@ -25,10 +27,10 @@ logger = logging.getLogger(__name__)
 DEFAULT_DAYS = 14
 
 
-def _today(timezone: str) -> date:
-    """Сегодняшняя дата в поясе кабинета (МСК), а не UTC."""
+def _today() -> date:
+    """Сегодняшняя дата по UTC: панель считает сутки именно так."""
 
-    return datetime.now(ZoneInfo(timezone)).date()
+    return datetime.now(UTC).date()
 
 
 def _parse_day(value: str, fallback: date) -> date:
@@ -52,7 +54,6 @@ def _parse_day(value: str, fallback: date) -> date:
 async def sample(
     db: Database,
     panel: Any,
-    timezone: str,
     *,
     baseline: bool = False,
 ) -> dict[str, int]:
@@ -83,7 +84,7 @@ async def sample(
         int(row["remnawave_user_id"]): int(row["last_used_bytes"]) for row in rows
     }
 
-    day = _today(timezone)
+    day = _today()
     updated = 0
 
     for user in tracked:
@@ -143,13 +144,12 @@ async def series_for_users(
     panel: Any,
     user_ids: list[int],
     days: int = DEFAULT_DAYS,
-    timezone: str = "Europe/Moscow",
 ) -> list[dict[str, Any]]:
-    """Трафик по дням: сначала история панели, иначе наши снимки.
+    """Трафик по дням: история панели как есть, иначе наши снимки.
 
-    Панель хранит историю с дневной гранулярностью, поэтому график
-    появляется сразу. Снимки (`traffic_daily`) остаются запасным
-    вариантом: панель недоступна или в отчёте нет строк.
+    Панель отдаёт дневные корзины по UTC — показываем их без сдвига,
+    чтобы цифры совпадали с Remnawave. Снимки (`traffic_daily`) — запасной
+    вариант на случай, когда панель недоступна.
     """
 
     if not user_ids or days <= 0:
@@ -157,38 +157,24 @@ async def series_for_users(
 
     if getattr(panel, "enabled", False):
         try:
-            points = await _panel_series(panel, user_ids, days, timezone)
+            points = await _panel_series(panel, user_ids, days)
         except RemnawaveError as exc:
             logger.warning("Remnawave: статистика трафика недоступна: %s", exc)
         else:
             if sum(point["bytes"] for point in points) > 0:
-                # Панель режет сутки по UTC: текущие сутки МСК у неё пустые
-                # до 03:00. Дополняем сегодняшний день нашими снимками (МСК),
-                # иначе клиент видит ноль вместо свежего трафика.
-                if timezone != "UTC" and points:
-                    today_sample = await series(db, user_ids, 1, timezone)
-                    if today_sample and today_sample[-1]["day"] == points[-1]["day"]:
-                        points[-1] = {
-                            "day": points[-1]["day"],
-                            "bytes": max(
-                                points[-1]["bytes"],
-                                today_sample[-1]["bytes"],
-                            ),
-                        }
                 return points
 
-    return await series(db, user_ids, days, timezone)
+    return await series(db, user_ids, days)
 
 
 async def _panel_series(
     panel: Any,
     user_ids: list[int],
     days: int,
-    timezone: str,
 ) -> list[dict[str, Any]]:
     """История панели: суммируем по подпискам и дням."""
 
-    today = _today(timezone)
+    today = _today()
     start = today - timedelta(days=days - 1)
     totals: dict[date, int] = {
         start + timedelta(days=offset): 0 for offset in range(days)
@@ -234,14 +220,13 @@ async def series(
     db: Database,
     user_ids: list[int],
     days: int = DEFAULT_DAYS,
-    timezone: str = "Europe/Moscow",
 ) -> list[dict[str, Any]]:
     """Расход по дням за период: ровно `days` точек, пропуски заполнены нулями."""
 
     if not user_ids or days <= 0:
         return []
 
-    today = _today(timezone)
+    today = _today()
     start = today - timedelta(days=days - 1)
 
     rows = await db.fetch(

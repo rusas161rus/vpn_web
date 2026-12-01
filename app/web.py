@@ -185,7 +185,6 @@ async def cabinet_page(
             panel,
             [item["id"] for item in subscriptions],
             settings.traffic_days,
-            timezone,
         )
         traffic_rows, traffic_total, traffic_max = _traffic_rows(points)
 
@@ -365,7 +364,6 @@ async def cabinet_traffic(request: Request) -> Response:
     db = request.app.state.db
     panel = request.app.state.remnawave
     telegram_id = int(user["telegram_id"])
-    timezone = settings.display_timezone
 
     points: list[dict[str, Any]] = []
     if panel.enabled:
@@ -381,7 +379,6 @@ async def cabinet_traffic(request: Request) -> Response:
                 panel,
                 ids,
                 settings.traffic_days,
-                timezone,
             )
 
     rows, total, peak = _traffic_rows(points)
