@@ -19,6 +19,17 @@
   </div>
   {% endif %}
 
+  {% if inactive %}
+  <div class="alert alert--warn" role="alert">
+    <p class="alert__title">Подписка сейчас не работает</p>
+    <ul class="alert__list">
+      {% for sub in inactive %}
+      <li>{{ sub.name }}: {{ sub.status }}. {{ sub.hint }}</li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+
   {% if not panel_configured %}
   <div class="alert" role="note">
     Панель VPN не настроена: администратору нужно заполнить

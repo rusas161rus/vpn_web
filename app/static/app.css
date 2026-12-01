@@ -1148,3 +1148,25 @@ body.has-consent-bar {
 .app-consent .btn[disabled] {
   opacity: 0.6;
 }
+
+/* Предупреждение о неработающей подписке. */
+.alert--warn {
+  margin: 12px 0 0;
+  border-color: rgba(255, 190, 92, 0.4);
+  background: rgba(255, 190, 92, 0.1);
+  color: #ffd9a0;
+}
+
+.alert__title {
+  margin: 0 0 6px;
+  font-weight: 600;
+}
+
+.alert__list {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.alert__list li {
+  margin-bottom: 4px;
+}

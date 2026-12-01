@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Не получилось — {{ app_name }}{% endblock %}
+{% block title %}{{ title | default('Не получилось') }} — {{ app_name }}{% endblock %}
 {% block page_class %}page-centered{% endblock %}
 
 {% block content %}
@@ -8,8 +8,10 @@
   <img class="login__hero login__hero--small"
        src="{{ url_for('static', path='logo-hero.jpg') }}"
        width="640" height="575" alt="">
-  <h1 class="login__title">Не получилось</h1>
+  <h1 class="login__title">{{ title | default('Не получилось') }}</h1>
   <p class="login__lead">{{ message }}</p>
-  <a class="btn btn-ghost" href="/cabinet">Вернуться в кабинет</a>
+  <a class="btn btn-ghost" href="{{ back_href | default('/cabinet') }}">
+    {{ back_text | default('Вернуться в кабинет') }}
+  </a>
 </section>
 {% endblock %}

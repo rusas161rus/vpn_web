@@ -55,14 +55,24 @@ NODE = {
 class FakePanel:
     """Заглушка RemnawaveClient."""
 
-    def __init__(self, *, fail: bool = False) -> None:
+    def __init__(
+        self,
+        *,
+        fail: bool = False,
+        empty: bool = False,
+        status: str = "ACTIVE",
+    ) -> None:
         self.enabled = True
         self.fail = fail
+        self.empty = empty
+        self.status = status
 
     async def users_by_telegram_id(self, telegram_id: int) -> list[dict[str, Any]]:
         if self.fail:
             raise RemnawaveError(500, "панель недоступна")
-        return [SUBSCRIPTION]
+        if self.empty:
+            return []
+        return [{**SUBSCRIPTION, "status": self.status}]
 
     async def devices(self, user_id: int) -> list[dict[str, Any]]:
         return [DEVICE]
@@ -136,6 +146,49 @@ def test_cabinet_survives_panel_failure() -> None:
 
     assert page.status_code == 200
     assert "недоступна" in page.text
+
+
+def test_cabinet_denies_telegram_missing_in_panel() -> None:
+    """Telegram удалили из панели — вход в кабинет закрыт."""
+
+    with cabinet_client(FakePanel(empty=True)) as client:
+        page = client.get("/cabinet")
+
+        assert page.status_code == 403
+        assert "не найден в панели" in page.text
+        assert "Обратитесь к администратору" in page.text
+        # Сессия удалена: следующий заход снова на форму входа.
+        again = client.get("/cabinet", follow_redirects=False)
+        assert again.status_code == 303
+        assert again.headers["location"] == "/login"
+
+
+def test_cabinet_data_is_closed_without_panel_user() -> None:
+    with cabinet_client(FakePanel(empty=True)) as client:
+        nodes = client.get("/cabinet/nodes.json")
+        traffic_json = client.get("/cabinet/traffic.json")
+
+    assert nodes.status_code == 403
+    assert traffic_json.status_code == 403
+
+
+def test_cabinet_warns_about_expired_subscription() -> None:
+    with cabinet_client(FakePanel(status="EXPIRED")) as client:
+        page = client.get("/cabinet")
+
+    assert page.status_code == 200
+    assert "Подписка сейчас не работает" in page.text
+    assert "истекла" in page.text
+    assert "обратитесь к администратору, чтобы продлить" in page.text
+
+
+def test_cabinet_warns_about_disabled_subscription() -> None:
+    with cabinet_client(FakePanel(status="DISABLED")) as client:
+        page = client.get("/cabinet")
+
+    assert page.status_code == 200
+    assert "деактивирована" in page.text
+    assert "обратитесь к администратору" in page.text.lower()
 
 
 def test_cabinet_without_panel_shows_setup_hint() -> None:
@@ -234,7 +287,8 @@ class InviteePanel:
     async def users_by_telegram_id(self, telegram_id: int) -> list[dict[str, Any]]:
         if telegram_id == 555000111:
             return [{"id": 57, "username": "friend_sub"}]
-        return []
+        # Владелец кабинета тоже должен быть в панели, иначе вход закрыт.
+        return [{**SUBSCRIPTION, "id": 7, "username": "ivan_vpn"}]
 
     async def devices(self, user_id: int) -> list[dict[str, Any]]:
         return []

@@ -45,11 +45,20 @@ STATUSES = {
     "LIMITED": ("лимит исчерпан", "expired"),
 }
 
+# Что делать, если подписка не работает: без этого человек не поймёт,
+# что доступ закрыт не у него, а ждёт продления у администратора.
+INACTIVE_HINTS = {
+    "EXPIRED": "Подписка просрочена — обратитесь к администратору, чтобы продлить.",
+    "DISABLED": "Подписка деактивирована — обратитесь к администратору.",
+    "LIMITED": "Лимит трафика исчерпан — обратитесь к администратору.",
+}
+
 LOGIN_ERRORS = {
     "bad": "Неверный логин или пароль.",
     "limit": "Слишком много попыток входа. Подождите минуту.",
     "csrf": "Форма устарела. Обновите страницу и повторите.",
     "format": "Введите логин и пароль.",
+    "no_access": "Ваш Telegram не найден в панели. Обратитесь к администратору.",
 }
 
 CREDENTIAL_OK = {
@@ -123,6 +132,11 @@ async def password_login(
         logger.warning("Вход по паролю: отказ (ip=%s)", client_ip(request))
         return RedirectResponse("/login?err=bad", status_code=303)
 
+    # Пароль верный, но в панели человека уже нет: вход закрыт.
+    if await _panel_has_user(request, telegram_id) is False:
+        logger.warning("Вход по паролю: нет в панели, telegram_id=%s", telegram_id)
+        return RedirectResponse("/login?err=no_access", status_code=303)
+
     session_token = new_token(32)
     await db.create_cabinet_session(
         token_hash(session_token),
@@ -165,16 +179,24 @@ async def cabinet_page(
     subscriptions: list[dict[str, Any]] = []
     nodes: list[dict[str, Any]] = []
     panel_error = False
+    panel_checked = False
 
     if panel.enabled:
         try:
             nodes = [_node(item) for item in await panel.nodes()]
-            for raw in await panel.users_by_telegram_id(telegram_id):
+            found = await panel.users_by_telegram_id(telegram_id)
+            panel_checked = True
+            for raw in found:
                 devices = await panel.devices(int(raw.get("id") or 0))
                 subscriptions.append(_subscription(raw, devices, timezone))
         except RemnawaveError as exc:
             logger.warning("Remnawave недоступен: %s", exc)
             panel_error = True
+
+    # Панель ответила, но такого Telegram у неё нет: доступа к кабинету нет.
+    # Панель недоступна — не блокируем, иначе авария оставит всех без входа.
+    if panel_checked and not subscriptions:
+        return await _deny_no_access(request, telegram_id)
 
     traffic_rows: list[dict[str, Any]] = []
     traffic_total = 0
@@ -238,6 +260,7 @@ async def cabinet_page(
             "panel_configured": panel.enabled,
             "panel_error": panel_error,
             "subscriptions": subscriptions,
+            "inactive": _inactive_notices(subscriptions),
             "nodes": nodes,
             "traffic_rows": traffic_rows,
             "traffic_max": traffic_max,
@@ -338,6 +361,10 @@ async def cabinet_nodes(request: Request) -> Response:
     if user is None:
         return JSONResponse({"error": "unauthorized"}, status_code=401)
 
+    telegram_id = int(user["telegram_id"])
+    if await _panel_has_user(request, telegram_id) is False:
+        return JSONResponse({"error": "no_access"}, status_code=403)
+
     panel = request.app.state.remnawave
     nodes: list[dict[str, Any]] = []
     if panel.enabled:
@@ -364,6 +391,9 @@ async def cabinet_traffic(request: Request) -> Response:
     db = request.app.state.db
     panel = request.app.state.remnawave
     telegram_id = int(user["telegram_id"])
+
+    if await _panel_has_user(request, telegram_id) is False:
+        return JSONResponse({"error": "no_access"}, status_code=403)
 
     points: list[dict[str, Any]] = []
     if panel.enabled:
@@ -482,6 +512,65 @@ async def logout(request: Request) -> RedirectResponse:
     return response
 
 
+def _inactive_notices(subscriptions: list[dict[str, Any]]) -> list[dict[str, str]]:
+    """Подписки, которые сейчас не работают: показываем с подсказкой."""
+
+    notices: list[dict[str, str]] = []
+    for sub in subscriptions:
+        if sub["status_key"] == "active":
+            continue
+        notices.append(
+            {
+                "name": sub["name"],
+                "status": sub["status"],
+                "hint": INACTIVE_HINTS.get(
+                    sub["status_code"],
+                    "Обратитесь к администратору.",
+                ),
+            }
+        )
+    return notices
+
+
+async def _panel_has_user(request: Request, telegram_id: int) -> bool | None:
+    """Есть ли этот Telegram в панели. None — проверить сейчас нельзя."""
+
+    panel = request.app.state.remnawave
+    if not panel.enabled:
+        return None
+    try:
+        return bool(await panel.users_by_telegram_id(telegram_id))
+    except RemnawaveError as exc:
+        logger.warning("Remnawave: проверка доступа не удалась: %s", exc)
+        return None
+
+
+async def _deny_no_access(request: Request, telegram_id: int) -> HTMLResponse:
+    """Закрыть кабинет: панель не знает такого Telegram."""
+
+    db = request.app.state.db
+    token = request.cookies.get(COOKIE_SESSION)
+    if token:
+        await db.delete_cabinet_session(token_hash(token))
+    logger.warning("Кабинет: доступа нет, telegram_id=%s", telegram_id)
+
+    response = render(
+        request,
+        "error.html",
+        {
+            "app_name": "Личный кабинет",
+            "title": "Доступ закрыт",
+            "message": "Доступ к кабинету закрыт: ваш Telegram не найден в панели. "
+            "Обратитесь к администратору.",
+            "back_href": "/login",
+            "back_text": "Войти заново",
+        },
+        status_code=403,
+    )
+    response.delete_cookie(COOKIE_SESSION, path="/")
+    return response
+
+
 def _subscription(
     raw: dict[str, Any],
     devices: list[dict[str, Any]],
@@ -503,6 +592,7 @@ def _subscription(
         "name": str(raw.get("username") or "без имени"),
         "status": status_text,
         "status_key": status_key,
+        "status_code": status or "UNKNOWN",
         "expires": to_local(from_iso(raw.get("expireAt")), timezone),
         "used": human_bytes(used),
         "limit": human_bytes(limit) if limit else "без лимита",
