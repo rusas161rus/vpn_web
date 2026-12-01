@@ -11,7 +11,7 @@ from urllib.parse import urlencode
 from fastapi.testclient import TestClient
 
 from app import miniapp
-from conftest import ADMIN_TELEGRAM_ID
+from conftest import ADMIN_TELEGRAM_ID, FakeDatabase
 
 BOT_TOKEN = "123456:test-bot-token"
 
@@ -77,6 +77,17 @@ def test_miniapp_page_opens(client: TestClient) -> None:
     assert "consent-overlay" not in page.text
 
 
+def test_miniapp_page_has_consent_boxes(client: TestClient) -> None:
+    page = client.get("/app")
+
+    assert page.text.count('type="checkbox"') == 2
+    assert 'href="/cookies"' in page.text
+    assert 'href="/terms"' in page.text
+    # Кнопка выключена, пока не отмечены оба пункта.
+    assert "Отметьте оба пункта" in page.text
+    assert "disabled" in page.text
+
+
 def test_miniapp_csp_allows_telegram(client: TestClient) -> None:
     headers = client.get("/app").headers
 
@@ -88,13 +99,46 @@ def test_miniapp_csp_allows_telegram(client: TestClient) -> None:
 def test_miniapp_login_creates_session(client: TestClient) -> None:
     response = client.post(
         "/api/v1/auth/miniapp",
-        json={"init_data": signed_init_data()},
+        json={"init_data": signed_init_data(), "consent": True},
     )
 
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
     assert client.cookies.get("vpn_session")
     assert client.get("/cabinet", follow_redirects=False).status_code == 200
+
+
+def test_miniapp_requires_consent_first(
+    client: TestClient,
+    fake_db: FakeDatabase,
+) -> None:
+    """Без согласия сессия не выдаётся — сначала документы."""
+
+    response = client.post(
+        "/api/v1/auth/miniapp",
+        json={"init_data": signed_init_data()},
+    )
+
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "consent_required"
+    assert "vpn_session" not in client.cookies
+    assert fake_db.consents == {}
+
+    accepted = client.post(
+        "/api/v1/auth/miniapp",
+        json={"init_data": signed_init_data(), "consent": True},
+    )
+
+    assert accepted.status_code == 200
+    assert fake_db.consents[ADMIN_TELEGRAM_ID] == "1"
+
+    # Сохранённое согласие: повторный вход уже без окна.
+    again = client.post(
+        "/api/v1/auth/miniapp",
+        json={"init_data": signed_init_data()},
+    )
+
+    assert again.status_code == 200
 
 
 def test_miniapp_login_rejects_forged_data(client: TestClient) -> None:

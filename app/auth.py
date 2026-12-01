@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 
 from app.api import api_error, require_bot_token
 from app.db import Database
+from app.legal import TERMS_VERSION
 from app.miniapp import verify as verify_miniapp
 from app.ratelimit import SlidingWindow
 from app.security import new_token, token_hash
@@ -53,9 +54,10 @@ class ConfirmPayload(BaseModel):
 
 
 class MiniAppPayload(BaseModel):
-    """Данные Mini App: строка initData от Telegram WebApp."""
+    """Данные Mini App: строка initData и согласие с документами."""
 
     init_data: str = Field(min_length=1, max_length=8192)
+    consent: bool = False
 
 
 def get_db(request: Request) -> Database:
@@ -252,6 +254,16 @@ async def miniapp_login(payload: MiniAppPayload, request: Request) -> JSONRespon
     raw_username = data["user"].get("username")
     username = raw_username if isinstance(raw_username, str) else None
     await db.upsert_user(telegram_id, username)
+
+    # Без согласия сессию не выдаём: сначала документы, потом кабинет.
+    if payload.consent:
+        await db.save_consent(telegram_id, TERMS_VERSION)
+    elif not await db.consent_given(telegram_id, TERMS_VERSION):
+        return api_error(
+            403,
+            "consent_required",
+            "Нужно согласие с документами: отметьте оба пункта и продолжите.",
+        )
 
     session_token = new_token(32)
     await db.create_cabinet_session(

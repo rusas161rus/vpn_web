@@ -37,6 +37,7 @@ class FakeDatabase:
         self.login_sessions: dict[str, dict[str, Any]] = {}
         self.cabinet_sessions: dict[str, dict[str, Any]] = {}
         self.users: dict[int, dict[str, Any]] = {}
+        self.consents: dict[int, str] = {}
 
         # Скидки, конфигурация бота, аудит
         self.discounts: list[dict[str, Any]] = []
@@ -138,6 +139,12 @@ class FakeDatabase:
             user["username"] = username
         user["last_seen_at"] = now
 
+    async def consent_given(self, telegram_id: int, version: str) -> bool:
+        return self.consents.get(int(telegram_id)) == version
+
+    async def save_consent(self, telegram_id: int, version: str) -> None:
+        self.consents[int(telegram_id)] = version
+
     async def touch_user(self, telegram_id: int) -> None:
         user = self.users.get(telegram_id)
         if user is not None:
@@ -187,6 +194,8 @@ class FakeDatabase:
 
         if "AS users," in sql:
             return self._stats()
+        if "FROM web_consents" in sql:
+            return {"exists": 1} if self.consents.get(int(args[0])) == args[1] else None
         if "FROM announcement" in sql:
             return self.announcement
         if "INSERT INTO announcement" in sql:
@@ -293,6 +302,9 @@ class FakeDatabase:
     async def execute(self, query: str, *args: Any) -> str:
         sql = _flat(query)
 
+        if "INSERT INTO web_consents" in sql:
+            self.consents[int(args[0])] = args[1]
+            return "INSERT 0 1"
         if "INSERT INTO admin_audit" in sql:
             self.audit.append(
                 {

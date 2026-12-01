@@ -302,6 +302,34 @@ class Database:
             username,
         )
 
+    async def consent_given(self, telegram_id: int, version: str) -> bool:
+        """Принял ли пользователь эту редакцию документов."""
+
+        row = await self.pool.fetchrow(
+            """
+            SELECT 1 FROM web_consents
+             WHERE telegram_id = $1 AND version = $2
+            """,
+            telegram_id,
+            version,
+        )
+        return row is not None
+
+    async def save_consent(self, telegram_id: int, version: str) -> None:
+        """Записать согласие; повторное принятие обновляет дату."""
+
+        await self.pool.execute(
+            """
+            INSERT INTO web_consents (telegram_id, version)
+            VALUES ($1, $2)
+            ON CONFLICT (telegram_id) DO UPDATE
+               SET version = EXCLUDED.version,
+                   accepted_at = now()
+            """,
+            telegram_id,
+            version,
+        )
+
     async def touch_user(self, telegram_id: int) -> None:
         """Обновить last_seen_at, но не чаще раза в 5 минут (запись на запрос)."""
 

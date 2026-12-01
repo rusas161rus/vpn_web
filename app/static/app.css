@@ -1118,3 +1118,33 @@ body.has-consent-bar {
   max-width: 340px;
   text-align: center;
 }
+
+/* Согласие в Mini App: два пункта и кнопка до принятия. */
+.app-consent .check {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin: 0 0 14px;
+  text-align: left;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--text);
+}
+
+.app-consent .check input {
+  margin-top: 3px;
+  accent-color: var(--accent);
+}
+
+.app-consent .check a {
+  color: var(--accent);
+}
+
+.app-consent .btn {
+  width: 100%;
+  margin-top: 4px;
+}
+
+.app-consent .btn[disabled] {
+  opacity: 0.6;
+}

@@ -11,13 +11,41 @@
   <body>
     <main class="app-splash">
       <div class="app-splash__box">
-        <img class="login__hero login__hero--small"
-             src="{{ url_for('static', path='logo-hero.jpg') }}" alt="">
-        <h1 class="login__title">Открываем кабинет</h1>
-        <p class="muted">
-          Сейчас всё появится. Если этого не произошло — войдите вручную.
-        </p>
-        <a class="btn btn-ghost" href="/login">Войти вручную</a>
+        <div id="splash">
+          <img class="login__hero login__hero--small"
+               src="{{ url_for('static', path='logo-hero.jpg') }}" alt="">
+          <h1 class="login__title">Открываем кабинет</h1>
+          <p class="muted">
+            Сейчас всё появится. Если этого не произошло — войдите вручную.
+          </p>
+          <a class="btn btn-ghost" href="/login">Войти вручную</a>
+        </div>
+
+        <div class="app-consent" id="consent" hidden>
+          <img class="login__hero login__hero--small"
+               src="{{ url_for('static', path='logo-hero.jpg') }}" alt="">
+          <h1 class="login__title">Перед входом</h1>
+          <label class="check">
+            <input type="checkbox" id="consent-data">
+            <span>
+              Даю согласие на обработку персональных данных —
+              <a href="/cookies" target="_blank" rel="noopener">подробнее</a>
+            </span>
+          </label>
+          <label class="check">
+            <input type="checkbox" id="consent-terms">
+            <span>
+              Ознакомился и согласен с
+              <a href="/terms" target="_blank" rel="noopener">Лицензионным соглашением</a>
+            </span>
+          </label>
+          <button class="btn btn-primary" id="consent-submit" type="button" disabled>
+            Отметьте оба пункта
+          </button>
+          <p class="muted small" id="consent-error" hidden>
+            Не получилось. Проверьте связь и попробуйте ещё раз.
+          </p>
+        </div>
       </div>
     </main>
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
