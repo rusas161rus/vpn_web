@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 
 from app.api import api_error, require_bot_token
 from app.db import Database
+from app.miniapp import verify as verify_miniapp
 from app.ratelimit import SlidingWindow
 from app.security import new_token, token_hash
 
@@ -49,6 +50,12 @@ class ConfirmPayload(BaseModel):
     token: str = Field(min_length=16, max_length=128)
     telegram_id: int = Field(gt=0)
     username: str | None = Field(default=None, max_length=64)
+
+
+class MiniAppPayload(BaseModel):
+    """Данные Mini App: строка initData от Telegram WebApp."""
+
+    init_data: str = Field(min_length=1, max_length=8192)
 
 
 def get_db(request: Request) -> Database:
@@ -194,6 +201,67 @@ async def login_status(
 
     logger.info("Вход в кабинет: telegram_id=%s", telegram_id)
     response = JSONResponse({"status": "confirmed", "telegram_id": telegram_id})
+    response.set_cookie(
+        COOKIE_SESSION,
+        session_token,
+        max_age=settings.session_ttl_hours * 3600,
+        httponly=True,
+        secure=settings.cookie_secure,
+        samesite="lax",
+        path="/",
+    )
+    return response
+
+
+@router.post("/api/v1/auth/miniapp")
+async def miniapp_login(payload: MiniAppPayload, request: Request) -> JSONResponse:
+    """Вход из Telegram Mini App: подпись initData проверяет сервер."""
+
+    settings = request.app.state.settings
+    db = get_db(request)
+
+    if not settings.bot_token:
+        return api_error(
+            503,
+            "miniapp_disabled",
+            "Mini App не настроен: в .env не заполнен BOT_TOKEN.",
+        )
+
+    allowed = start_limiter.allow(
+        f"miniapp:{client_ip(request)}",
+        settings.login_rate_limit_per_minute,
+        RATE_WINDOW_SECONDS,
+    )
+    if not allowed:
+        return api_error(
+            429,
+            "too_many_requests",
+            "Слишком много попыток входа. Подождите минуту.",
+        )
+
+    data = verify_miniapp(payload.init_data, settings.bot_token)
+    if data is None:
+        logger.warning("Mini App: подпись не прошла (ip=%s)", client_ip(request))
+        return api_error(
+            401,
+            "invalid_init_data",
+            "Данные Telegram не прошли проверку. Откройте приложение заново.",
+        )
+
+    telegram_id = int(data["user"]["id"])
+    raw_username = data["user"].get("username")
+    username = raw_username if isinstance(raw_username, str) else None
+    await db.upsert_user(telegram_id, username)
+
+    session_token = new_token(32)
+    await db.create_cabinet_session(
+        token_hash(session_token),
+        telegram_id,
+        settings.session_ttl_hours * 3600,
+    )
+    logger.info("Вход из Mini App: telegram_id=%s", telegram_id)
+
+    response = JSONResponse({"status": "ok"})
     response.set_cookie(
         COOKIE_SESSION,
         session_token,

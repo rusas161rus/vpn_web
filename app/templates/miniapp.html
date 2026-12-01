@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark">
+    <title>Кабинет — {{ app_name }}</title>
+    <link rel="icon" href="{{ url_for('static', path='logo.png') }}" type="image/png">
+    <link rel="stylesheet" href="{{ url_for('static', path='app.css') }}?v={{ asset_version }}">
+  </head>
+  <body>
+    <main class="app-splash">
+      <div class="app-splash__box">
+        <img class="login__hero login__hero--small"
+             src="{{ url_for('static', path='logo-hero.jpg') }}" alt="">
+        <h1 class="login__title">Открываем кабинет</h1>
+        <p class="muted">
+          Сейчас всё появится. Если этого не произошло — войдите вручную.
+        </p>
+        <a class="btn btn-ghost" href="/login">Войти вручную</a>
+      </div>
+    </main>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <script src="{{ url_for('static', path='miniapp.js') }}?v={{ asset_version }}" defer></script>
+  </body>
+</html>

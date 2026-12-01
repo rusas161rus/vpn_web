@@ -77,6 +77,11 @@ class Settings(BaseSettings):
     legal_address: str = ""
     legal_email: str = ""
 
+    # --- Mini App: проверка подписи initData ---
+    # Токен бота нужен только серверу, чтобы проверить, что данные пришли
+    # из Telegram, а не подделаны. Клиенту он не отдаётся.
+    bot_token: str = ""
+
     # --- Remnawave, только чтение (шаг 4) ---
     remnawave_base_url: str = ""
     remnawave_api_token: str = ""

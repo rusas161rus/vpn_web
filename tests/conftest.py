@@ -627,6 +627,7 @@ def make_settings(**overrides: object) -> Settings:
         "web_base_url": "http://testserver",
         "bot_username": "test_bot",
         "web_api_token": "test-bot-token",
+        "bot_token": "123456:test-bot-token",
         "admin_telegram_ids": str(ADMIN_TELEGRAM_ID),
         # В тестах http://testserver, поэтому Secure-cookie не отправилась бы.
         "cookie_secure": False,

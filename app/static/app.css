@@ -1104,3 +1104,17 @@ body.has-consent-bar {
     align-items: flex-start;
   }
 }
+
+/* Заставка Mini App: ничего не перекрывает и влезает в телефон. */
+.app-splash {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  padding: 24px;
+}
+
+.app-splash__box {
+  width: 100%;
+  max-width: 340px;
+  text-align: center;
+}

@@ -398,6 +398,17 @@ async def version() -> JSONResponse:
     )
 
 
+@router.get("/app", response_model=None)
+async def miniapp_page(request: Request) -> HTMLResponse:
+    """Страница Telegram Mini App: вход по initData и переход в кабинет."""
+
+    return render(
+        request,
+        "miniapp.html",
+        {"app_name": "Личный кабинет"},
+    )
+
+
 @router.get("/terms", response_model=None)
 async def terms_page(request: Request) -> HTMLResponse:
     """Лицензионное соглашение — публичная страница, без входа."""

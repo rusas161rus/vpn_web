@@ -51,6 +51,27 @@ SECURITY_HEADERS = {
     ),
 }
 
+# Mini App открывается внутри Telegram (в том числе в iframe на
+# web.telegram.org), поэтому для /app разрешаем его скрипт и встраивание.
+MINI_APP_CSP = (
+    "default-src 'self'; img-src 'self' data:; style-src 'self'; "
+    "script-src 'self' https://telegram.org; base-uri 'none'; "
+    "form-action 'self'; frame-ancestors https://web.telegram.org "
+    "https://telegram.org https://*.telegram.org"
+)
+
+
+def _security_headers(path: str) -> dict[str, str]:
+    """Заголовки для конкретного пути: у Mini App свои послабления."""
+
+    if path.rstrip("/") == "/app":
+        headers = dict(SECURITY_HEADERS)
+        headers["Content-Security-Policy"] = MINI_APP_CSP
+        # X-Frame-Options запретил бы встраивание в Telegram Web.
+        headers.pop("X-Frame-Options", None)
+        return headers
+    return SECURITY_HEADERS
+
 
 async def security_headers(
     request: Request,
@@ -59,7 +80,7 @@ async def security_headers(
     """Добавить заголовки безопасности ко всем ответам."""
 
     response = await call_next(request)
-    for name, value in SECURITY_HEADERS.items():
+    for name, value in _security_headers(request.url.path).items():
         response.headers.setdefault(name, value)
     # API-ответы содержат токены; HTML-страницы — данные пользователя.
     # Их нельзя кэшировать ни браузеру, ни прокси: иначе кабинет может
