@@ -199,6 +199,7 @@
       </span>
       <span class="muted small">
         {% if person.subscription != "—" %}подписка {{ person.subscription }}{% else %}подписка не найдена{% endif %}
+        · приглашён {{ person.added_at }}
       </span>
     </li>
     {% endfor %}

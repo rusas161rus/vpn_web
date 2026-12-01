@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
@@ -333,6 +334,8 @@ def test_cabinet_shows_invited_people(fake_db: FakeDatabase) -> None:
     assert "Иван" in page.text
     assert "Telegram ID 555000111" in page.text
     assert "подписка friend_sub" in page.text
+    # Видно, когда пригласили: дата в местном времени.
+    assert re.search(r"приглашён\s+\d{2}\.\d{2}\.\d{4} \d{2}:\d{2}", page.text)
 
 
 def test_cabinet_traffic_json() -> None:
